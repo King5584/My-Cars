@@ -76,19 +76,19 @@ class ReportsScreen extends ConsumerWidget {
                 data: (data) {
                   return Column(
                     children: [
-                      _buildSummaryStats(data, currencySymbol),
+                      _buildSummaryStats(context, data, currencySymbol),
                       const SizedBox(height: 20),
 
                       if (data.operationCount == 0)
-                        _buildEmptyReportsState()
+                        _buildEmptyReportsState(context)
                       else ...[
                         // 3. الرسم البياني الشريطي (المصاريف الشهرية)
-                        _buildMonthlyBarChartCard(data, currencySymbol),
+                        _buildMonthlyBarChartCard(context, data, currencySymbol),
 
                         const SizedBox(height: 20),
 
                         // 4. الرسم البياني الدائري (توزيع المصاريف حسب الفئة)
-                        _buildCategoryPieChartCard(data, currencySymbol),
+                        _buildCategoryPieChartCard(context, data, currencySymbol),
                       ],
                     ],
                   );
@@ -167,7 +167,7 @@ class ReportsScreen extends ConsumerWidget {
   }
 
   /// شبكة بطاقات الإحصاءات السريعة (إجمالي المصاريف، عدد العمليات، المتوسط)
-  Widget _buildSummaryStats(ReportData data, String currencySymbol) {
+  Widget _buildSummaryStats(BuildContext context, ReportData data, String currencySymbol) {
     final totalSAR = data.totalCost.toStringAsFixed(0).replaceAllMapped(
           RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
           (m) => '${m[1]},',
@@ -226,11 +226,11 @@ class ReportsScreen extends ConsumerWidget {
         ),
         const SizedBox(width: 10),
 
-        // بطاقة عدد العمليات
+        // بطاقة عدد الزيارات والأعمال
         Expanded(
           flex: 2,
           child: Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(18),
@@ -240,18 +240,27 @@ class ReportsScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'العمليات',
+                  'الزيارات',
                   style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
-                  '${data.operationCount}',
+                  '${data.visitCount}',
                   style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
                     color: AppColors.textPrimary,
                   ),
                 ),
+                if (data.workItemsCount > data.visitCount)
+                  Text(
+                    '${data.workItemsCount} أعمال',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.primary,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -297,7 +306,7 @@ class ReportsScreen extends ConsumerWidget {
   }
 
   /// الرسم البياني الشريطي للمصروفات الشهرية
-  Widget _buildMonthlyBarChartCard(ReportData data, String currencySymbol) {
+  Widget _buildMonthlyBarChartCard(BuildContext context, ReportData data, String currencySymbol) {
     final entries = data.monthlyBreakdownMinor.entries.toList();
 
     return Container(
@@ -425,7 +434,7 @@ class ReportsScreen extends ConsumerWidget {
   }
 
   /// الرسم البياني الدائري لتوزيع التكاليف حسب الفئة
-  Widget _buildCategoryPieChartCard(ReportData data, String currencySymbol) {
+  Widget _buildCategoryPieChartCard(BuildContext context, ReportData data, String currencySymbol) {
     final entries = data.categoryBreakdownMinor.entries.toList();
     final totalMinor = data.totalCostMinor;
 
@@ -528,7 +537,7 @@ class ReportsScreen extends ConsumerWidget {
   }
 
   /// حالة عدم وجود بيانات تقارير في الفترة
-  Widget _buildEmptyReportsState() {
+  Widget _buildEmptyReportsState(BuildContext context) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 20),

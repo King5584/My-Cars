@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -16,8 +17,14 @@ import 'package:my_cars/features/maintenance/presentation/controllers/maintenanc
 import 'package:my_cars/core/constants/manufacturer_constants.dart';
 import 'package:my_cars/features/settings/presentation/controllers/currency_controller.dart';
 import 'package:my_cars/features/documents/presentation/controllers/documents_controller.dart';
+import 'package:my_cars/features/notifications/presentation/controllers/notifications_controller.dart';
+import 'package:my_cars/features/notifications/presentation/widgets/notification_permission_prompt.dart';
+import 'package:my_cars/core/services/feature_discovery_badges.dart';
+import 'package:my_cars/core/services/notification_service.dart';
+import 'package:my_cars/shared/widgets/app_top_feedback.dart';
 
 import '../controllers/bottom_nav_controller.dart';
+import '../widgets/whats_new_dialog.dart';
 import '../../../../shared/widgets/app_bottom_nav_bar.dart';
 import '../../../../shared/widgets/app_drawer.dart';
 
@@ -28,6 +35,19 @@ import '../../../settings/presentation/screens/settings_screen.dart';
 
 /// لوحة التحكم الرئيسية (SCR-02 - Dashboard)
 /// مطابقة للتصميم مع دعم كامل للاتجاه العربي RTL وربط السيارة النشطة والقائمة الجانبية
+/// تحديد ما إذا كان الوقت الحالي صباحياً (من 06:00 إلى 16:59)
+bool isMorningGreeting(DateTime now) => now.hour >= 6 && now.hour < 17;
+
+/// توليد التحية التفاعلية حسب الوقت المحلي للجهاز
+/// - من 06:00 إلى 16:59: صباح الخير
+/// - من 17:00 إلى 05:59: مساء الخير
+String buildTimeGreeting(DateTime now, {String? userName}) {
+  final isMorning = isMorningGreeting(now);
+  final base = isMorning ? 'صباح الخير' : 'مساء الخير';
+  final hasName = userName != null && userName.trim().isNotEmpty;
+  return hasName ? '$base،' : base;
+}
+
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
@@ -35,9 +55,103 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with WidgetsBindingObserver {
   // مفتاح التحكم لفتح القائمة الجانبية (Drawer)
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  Timer? _greetingTimer;
+  String _currentGreetingPeriod = '';
+  bool _checkedNotificationPrompt = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _currentGreetingPeriod = _periodKey(DateTime.now());
+    _greetingTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _refreshGreetingIfNeeded();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runStartupPrompts();
+    });
+  }
+
+  Future<void> _runStartupPrompts() async {
+    await _checkNotificationPermissionOnboarding();
+    if (!mounted) return;
+    await _checkWhatsNewDialog();
+  }
+
+  Future<void> _checkWhatsNewDialog() async {
+    try {
+      final shouldShow = await WhatsNewCoordinator.shouldShow();
+      if (!shouldShow || !mounted) return;
+      await showWhatsNewDialog(context);
+      if (!mounted) return;
+      await ref
+          .read(featureBadgesProvider.notifier)
+          .activateForCurrentRelease();
+    } catch (_) {}
+  }
+
+  Future<void> _checkNotificationPermissionOnboarding() async {
+    if (_checkedNotificationPrompt || !mounted) return;
+    _checkedNotificationPrompt = true;
+    try {
+      final service = ref.read(notificationServiceProvider);
+      final shouldShow =
+          await NotificationPermissionCoordinator.shouldShowPrompt(
+            notificationService: service,
+          );
+      if (!shouldShow || !mounted) return;
+
+      final granted =
+          await NotificationPermissionCoordinator.requestSystemPermission(
+            notificationService: service,
+          );
+      if (!mounted) return;
+      if (granted) {
+        await ref
+            .read(notificationPreferencesProvider.notifier)
+            .refreshEnabledOilReminders();
+        if (!mounted) return;
+        AppTopFeedback.showSuccess(context, 'تم تفعيل الإشعارات بنجاح');
+      } else {
+        AppTopFeedback.showInfo(
+          context,
+          'يمكنك تفعيل الإشعارات لاحقاً من الإعدادات',
+        );
+      }
+    } catch (_) {
+      // تجاهل أي استثناء في التخزين المؤقت دون تعطيل الشاشة الرئيسية
+    }
+  }
+
+  @override
+  void dispose() {
+    _greetingTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshGreetingIfNeeded();
+    }
+  }
+
+  String _periodKey(DateTime now) =>
+      isMorningGreeting(now) ? 'morning' : 'evening';
+
+  void _refreshGreetingIfNeeded() {
+    final nextPeriod = _periodKey(DateTime.now());
+    if (nextPeriod != _currentGreetingPeriod && mounted) {
+      setState(() {
+        _currentGreetingPeriod = nextPeriod;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -261,35 +375,62 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       ),
                       const SizedBox(width: 14),
 
-                      // زر الإشعارات
-                      Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Icon(
-                            Icons.notifications_none_rounded,
-                            //color: Colors.white,
-                            color: const Color.fromARGB(
-                              255,
-                              255,
-                              255,
-                              255,
-                            ).withValues(alpha: 0.14),
-
-                            size: 26,
-                          ),
-                          Positioned(
-                            top: 0,
-                            right: 0,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFEF4444),
-                                shape: BoxShape.circle,
-                              ),
+                      // زر الإشعارات (مرتبط بمركز الإشعارات وعدد غير المقروءة الفعلي)
+                      Consumer(
+                        builder: (ctx, ref, _) {
+                          final unreadCount = ref
+                                  .watch(unreadNotificationsCountProvider)
+                                  .value ??
+                              0;
+                          return IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            tooltip: 'مركز الإشعارات',
+                            onPressed: () {
+                              Navigator.pushNamed(
+                                context,
+                                AppRouter.notifications,
+                              );
+                            },
+                            icon: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Icon(
+                                  unreadCount > 0
+                                      ? Icons.notifications_active_rounded
+                                      : Icons.notifications_none_rounded,
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
+                                if (unreadCount > 0)
+                                  Positioned(
+                                    top: -2,
+                                    right: -2,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 16,
+                                        minHeight: 16,
+                                      ),
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFFEF4444),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        unreadCount > 9 ? '9+' : '$unreadCount',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -396,25 +537,48 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            'أهلاً وسهلاً،',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFFCBD5E1),
-                              fontWeight: FontWeight.w500,
-                            ),
+                          Builder(
+                            builder: (_) {
+                              final now = DateTime.now();
+                              final isMorning = isMorningGreeting(now);
+                              return Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    buildTimeGreeting(now, userName: userName),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Color(0xFFCBD5E1),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Icon(
+                                    isMorning
+                                        ? Icons.wb_sunny_rounded
+                                        : Icons.nightlight_round,
+                                    size: isMorning ? 15 : 14,
+                                    color: isMorning
+                                        ? const Color(0xFFFBBF24)
+                                        : const Color(0xFF93C5FD),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            userName,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                          if (userName.trim().isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              userName,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -740,20 +904,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             iconColor: const Color(0xFF00897B),
           ),
         ),
-        InkWell(
-          onTap: () {
-            Navigator.pushNamed(
-              context,
-              AppRouter.oilTracking,
-              arguments: activeVehicle,
-            );
-          },
+        FeatureNewHighlight(
+          active: ref
+              .watch(featureBadgesProvider)
+              .containsKey(FeatureBadgeKey.dashboardUpcomingMaintenance),
           borderRadius: BorderRadius.circular(16),
-          child: _buildStatCard(
-            title: 'الصيانة القادمة',
-            value: upcomingKm,
-            icon: Icons.build_rounded,
-            iconColor: AppColors.primary,
+          badgeOutsideTop: false,
+          child: InkWell(
+            onTap: () {
+              ref
+                  .read(featureBadgesProvider.notifier)
+                  .dismiss(FeatureBadgeKey.dashboardUpcomingMaintenance);
+              ref.read(maintenanceTabIndexProvider.notifier).setTab(1);
+              ref.read(bottomNavIndexProvider.notifier).setIndex(1);
+            },
+            borderRadius: BorderRadius.circular(16),
+            child: _buildStatCard(
+              title: 'الصيانة القادمة',
+              value: upcomingKm,
+              icon: Icons.build_rounded,
+              iconColor: AppColors.primary,
+            ),
           ),
         ),
         InkWell(
@@ -895,6 +1066,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               InkWell(
                 onTap: () {
+                  ref.read(maintenanceTabIndexProvider.notifier).setTab(0);
                   ref.read(bottomNavIndexProvider.notifier).setIndex(1);
                 },
                 child: const Text(

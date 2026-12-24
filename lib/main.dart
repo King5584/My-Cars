@@ -10,7 +10,6 @@ import 'core/utils/image_path_helper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   // تهيئة قاعدة البيانات لتعمل بشكل صحيح على أنظمة ويندوز وسطح المكتب
   if (Platform.isWindows || Platform.isLinux) {
     sqfliteFfiInit();

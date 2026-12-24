@@ -78,8 +78,30 @@ class OilTrackingResult {
 class OilTrackingService {
   OilTrackingService._();
 
-  /// تحديد آخر عملية تغيير زيت بدقة استناداً إلى أعلى قراءة عداد وأحدث تاريخ خدمة
-  static MaintenanceRecordModel? findLatestOilChange(List<MaintenanceRecordModel> records) {
+  static const List<int> mileageAlertLevels = [25, 50, 80, 90, 100];
+
+  /// Highest milestone reached, or null while below the first alert.
+  static int? highestReachedMileageAlert(double percentage) {
+    int? highest;
+    for (final level in mileageAlertLevels) {
+      if (percentage >= level) highest = level;
+    }
+    return highest;
+  }
+
+  /// Calendar month anniversary with end-of-month clamping (Jan 31 -> Feb 28/29).
+  static DateTime monthAnniversary(DateTime date, int months) {
+    final monthIndex = date.month - 1 + months;
+    final year = date.year + monthIndex ~/ 12;
+    final month = monthIndex % 12 + 1;
+    final lastDay = DateTime(year, month + 1, 0).day;
+    return DateTime(year, month, date.day.clamp(1, lastDay).toInt());
+  }
+
+  /// Select the latest oil-change record by service date.
+  static MaintenanceRecordModel? findLatestOilChange(
+    List<MaintenanceRecordModel> records,
+  ) {
     final oilRecords = records.where((r) {
       return r.category == 'oil_change' ||
           r.category == 'تغيير زيت المحرك' ||
@@ -89,9 +111,9 @@ class OilTrackingService {
     if (oilRecords.isEmpty) return null;
 
     oilRecords.sort((a, b) {
-      final odoComparison = b.odometerKm.compareTo(a.odometerKm);
-      if (odoComparison != 0) return odoComparison;
-      return b.serviceDate.compareTo(a.serviceDate);
+      final dateComparison = b.serviceDate.compareTo(a.serviceDate);
+      if (dateComparison != 0) return dateComparison;
+      return b.odometerKm.compareTo(a.odometerKm);
     });
 
     return oilRecords.first;
@@ -151,8 +173,9 @@ class OilTrackingService {
     final int? daysElapsed = lastOilChangeDate != null
         ? now.difference(lastOilChangeDate).inDays
         : null;
-    final DateTime? estimatedNext =
-        lastOilChangeDate?.add(const Duration(days: 180));
+    final DateTime? estimatedNext = lastOilChangeDate?.add(
+      const Duration(days: 180),
+    );
     final int? daysRemainingTime = estimatedNext?.difference(now).inDays;
 
     return OilTrackingResult(

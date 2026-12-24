@@ -218,7 +218,14 @@ class _VehicleCard extends ConsumerWidget {
       vehicleLatestOdometerProvider(vehicle.id),
     );
     final odometerStr = latestOdometerAsync.maybeWhen(
-      data: (odo) => odo != null ? '$odo كم' : '0 كم',
+      data: (odo) {
+        if (odo == null) return '0 كم';
+        final formatted = odo.toString().replaceAllMapped(
+          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+          (m) => '${m[1]},',
+        );
+        return '$formatted كم';
+      },
       orElse: () => '0 كم',
     );
 

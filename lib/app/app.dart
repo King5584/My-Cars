@@ -1,10 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../data/database/app_database.dart';
 import '../data/repositories/backup_repository.dart';
+import '../data/repositories/vehicle_repository.dart';
+import '../data/repositories/notifications_repository.dart';
+import '../core/services/notification_service.dart';
+import '../features/notifications/presentation/controllers/notifications_controller.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 
@@ -18,17 +22,59 @@ class MyCarsApp extends ConsumerStatefulWidget {
 
 class _MyCarsAppState extends ConsumerState<MyCarsApp>
     with WidgetsBindingObserver {
-  static const String _lastAutoBackupKey = 'last_auto_backup_date';
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    NotificationService.onNotificationTap = (payload) {
+      if (payload == null || payload.isEmpty) return;
+      final navigator = AppRouter.navigatorKey.currentState;
+      if (navigator == null) {
+        // Keep the route until MaterialApp has installed its Navigator.
+        _queuedNotificationRoute = payload;
+      } else {
+        _navigateFromNotification(payload);
+      }
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openQueuedNotification();
+      _refreshOilNotifications();
+      _checkAndPerformAutoBackup();
+    });
+  }
+
+  String? _queuedNotificationRoute;
+
+  void _openQueuedNotification() {
+    final launchRoute = NotificationService.takePendingNotificationPayload();
+    final route = launchRoute ?? _queuedNotificationRoute;
+    _queuedNotificationRoute = null;
+    if (route != null) _navigateFromNotification(route);
+  }
+
+  Future<void> _navigateFromNotification(String payload) async {
+    final parts = payload.split('|');
+    final route = parts.first;
+    if (parts.length > 2 && parts[2].isNotEmpty) {
+      await ref
+          .read(notificationsRepositoryProvider)
+          .markDeliveredAndRead(parts[2]);
+      ref.invalidate(appNotificationsProvider);
+      ref.invalidate(unreadNotificationsCountProvider);
+    }
+    Object? argument;
+    if (parts.length > 1 && parts[1].isNotEmpty) {
+      argument = await ref
+          .read(vehicleRepositoryProvider)
+          .getVehicleById(parts[1]);
+    }
+    AppRouter.navigatorKey.currentState?.pushNamed(route, arguments: argument);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    NotificationService.onNotificationTap = null;
     super.dispose();
   }
 
@@ -39,45 +85,30 @@ class _MyCarsAppState extends ConsumerState<MyCarsApp>
         state == AppLifecycleState.inactive) {
       _checkAndPerformAutoBackup();
     }
+    if (state == AppLifecycleState.resumed) {
+      _refreshOilNotifications(invalidate: true);
+      _checkAndPerformAutoBackup();
+    }
   }
 
-  /// التحقق من مرور 24 ساعة أو بدء يوم جديد، واستدعاء النسخ التلقائي بصمت
+  Future<void> _refreshOilNotifications({bool invalidate = false}) async {
+    if (!Platform.isAndroid) return;
+    try {
+      if (invalidate) {
+        ref.invalidate(appNotificationsProvider);
+        ref.invalidate(unreadNotificationsCountProvider);
+      }
+      await ref.read(appNotificationsProvider.future);
+    } catch (error, stackTrace) {
+      debugPrint('Oil notification reconciliation failed: $error\n$stackTrace');
+    }
+  }
+
+  /// التحقق من الحاجة لنسخة تلقائية (تغيّر البيانات + مرور 24 ساعة أو يوم جديد) وتنفيذها بصمت وأمان
   Future<void> _checkAndPerformAutoBackup() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final lastBackupStr = prefs.getString(_lastAutoBackupKey);
-      final now = DateTime.now();
-
-      bool shouldBackup = false;
-      if (lastBackupStr == null) {
-        shouldBackup = true;
-      } else {
-        final lastBackup = DateTime.tryParse(lastBackupStr);
-        if (lastBackup == null) {
-          shouldBackup = true;
-        } else {
-          final isDifferentDay =
-              now.year != lastBackup.year ||
-              now.month != lastBackup.month ||
-              now.day != lastBackup.day;
-          final is24HoursPassed = now.difference(lastBackup).inHours >= 24;
-
-          if (isDifferentDay || is24HoursPassed) {
-            shouldBackup = true;
-          }
-        }
-      }
-
-      if (shouldBackup) {
-        // تفريغ كافة معاملات الـ WAL إلى القرص قبل بدء الضغط لضمان سلامة النسخة التلقائية
-        await AppDatabase.instance.checkpoint();
-
-        final backupRepo = ref.read(backupRepositoryProvider);
-        final file = await backupRepo.createAutoBackup();
-        if (file != null) {
-          await prefs.setString(_lastAutoBackupKey, now.toIso8601String());
-        }
-      }
+      await ref.read(backupRepositoryProvider).runAutoBackupIfNeeded();
+      ref.invalidate(backupStatusProvider);
     } catch (_) {
       // تنفيذ صامت لحماية سلاسة التطبيق دون إزعاج المستخدم
     }
@@ -86,6 +117,7 @@ class _MyCarsAppState extends ConsumerState<MyCarsApp>
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: AppRouter.navigatorKey,
       title: 'My Cars - إدارة وصيانة السيارات',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

@@ -3,6 +3,34 @@ import 'package:my_cars/domain/services/oil_tracking_service.dart';
 
 void main() {
   group('OilTrackingService Mathematical Logic (Section 8.3 & 8.4)', () {
+    test('mileage milestones select only the highest crossed level', () {
+      expect(OilTrackingService.highestReachedMileageAlert(24.9), isNull);
+      expect(OilTrackingService.highestReachedMileageAlert(25), 25);
+      expect(OilTrackingService.highestReachedMileageAlert(63), 50);
+      expect(OilTrackingService.highestReachedMileageAlert(85), 80);
+      expect(OilTrackingService.highestReachedMileageAlert(95), 90);
+      expect(OilTrackingService.highestReachedMileageAlert(100), 100);
+    });
+
+    test('monthly reminder date clamps to calendar month end', () {
+      expect(
+        OilTrackingService.monthAnniversary(DateTime(2025, 1, 31), 1),
+        DateTime(2025, 2, 28),
+      );
+      expect(
+        OilTrackingService.monthAnniversary(DateTime(2024, 1, 31), 1),
+        DateTime(2024, 2, 29),
+      );
+    });
+
+    test('monthly anniversary calculation continues after month twelve', () {
+      final changedAt = DateTime(2025, 1, 20);
+      for (var month = 1; month <= 24; month++) {
+        final due = OilTrackingService.monthAnniversary(changedAt, month);
+        expect(due, DateTime(2025, 1 + month, 20));
+      }
+    });
+
     test('Practical example from Section 8.4 of engineering document', () {
       // قراءة العداد عند آخر تغيير زيت: 120,000 كم
       // فترة تغيير الزيت: 5,000 كم

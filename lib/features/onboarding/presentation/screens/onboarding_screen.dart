@@ -8,6 +8,7 @@ import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/validation/input_validators.dart';
 import '../../../../data/repositories/backup_repository.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../documents/presentation/controllers/documents_controller.dart';
 import '../../../odometer/presentation/controllers/odometer_controller.dart';
 import '../../../vehicles/presentation/controllers/vehicle_controller.dart';
@@ -64,11 +65,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
       }
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('حدث خطأ أثناء حفظ الاسم، يرجى المحاولة مرة أخرى'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'حدث خطأ أثناء حفظ الاسم، يرجى المحاولة مرة أخرى',
       );
     }
   }
@@ -97,13 +96,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           ref.invalidate(activeVehicleOilTrackingProvider);
           ref.invalidate(documentsProvider);
 
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'تمت استعادة كافة البيانات وقاعدة البيانات والصور بنجاح!',
-              ),
-              backgroundColor: AppColors.statusGood,
-            ),
+          AppTopFeedback.showSuccess(
+            context,
+            'تمت استعادة كافة البيانات وقاعدة البيانات والصور بنجاح!',
           );
           Navigator.pushNamedAndRemoveUntil(
             context,
@@ -111,21 +106,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             (route) => false,
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('فشلت استعادة النسخة الاحتياطية أو الملف غير صالح'),
-              backgroundColor: AppColors.statusDanger,
-            ),
+          AppTopFeedback.showError(
+            context,
+            'فشلت استعادة النسخة الاحتياطية أو الملف غير صالح',
           );
         }
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل في استعادة النسخة الاحتياطية: $e'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'فشل في استعادة النسخة الاحتياطية: $e',
       );
     } finally {
       if (mounted) {
@@ -192,7 +183,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           style: TextStyle(
                             fontSize: 26,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
                           ),
                         ),
                       ),
@@ -220,7 +210,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
                         ),
                         decoration: InputDecoration(
                           hintText: 'اسم المستخدم',

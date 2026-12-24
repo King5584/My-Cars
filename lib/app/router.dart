@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../data/models/maintenance_record_model.dart';
 import '../data/models/vehicle_model.dart';
 import '../features/backup/presentation/screens/backup_screen.dart';
@@ -16,13 +17,19 @@ import '../features/settings/presentation/screens/settings_screen.dart';
 import '../features/vehicles/presentation/screens/add_edit_vehicle_screen.dart';
 import '../features/vehicles/presentation/screens/vehicle_details_screen.dart';
 import '../features/vehicles/presentation/screens/vehicles_list_screen.dart';
+
 import 'package:my_cars/features/onboarding/presentation/screens/welcome_screen.dart';
+
 import '../features/documents/presentation/screens/documents_wallet_screen.dart';
+import '../features/notifications/presentation/screens/notifications_screen.dart';
 import 'app_startup_screen.dart';
 
 /// مدير وموجّه المسارات والتنقل في تطبيق My Cars
 class AppRouter {
   AppRouter._();
+
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
 
   // المسارات الأساسية
   static const String initial = '/';
@@ -51,6 +58,7 @@ class AppRouter {
   static const String settings = '/settings';
   static const String profileEdit = '/profile-edit';
   static const String documentsWallet = '/documents-wallet';
+  static const String notifications = '/notifications';
 
   /// توليد المسارات والانتقالات السلسة
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
@@ -131,6 +139,8 @@ class AppRouter {
         VehicleModel? veh;
         MaintenanceRecordModel? record;
         String? category;
+        String? periodicTypeCode;
+        String? suggestedTitle;
         if (args is VehicleModel) {
           veh = args;
         } else if (args is MaintenanceRecordModel) {
@@ -147,12 +157,20 @@ class AppRouter {
           if (args['category'] is String) {
             category = args['category'] as String;
           }
+          if (args['periodicTypeCode'] is String) {
+            periodicTypeCode = args['periodicTypeCode'] as String;
+          }
+          if (args['title'] is String) {
+            suggestedTitle = args['title'] as String;
+          }
         }
         return MaterialPageRoute(
           builder: (_) => AddEditMaintenanceScreen(
             vehicle: veh,
             recordToEdit: record,
             initialCategory: category,
+            initialPeriodicTypeCode: periodicTypeCode,
+            initialTitle: suggestedTitle,
           ),
           settings: settings,
         );
@@ -191,6 +209,12 @@ class AppRouter {
       case documentsWallet:
         return MaterialPageRoute(
           builder: (_) => const DocumentsWalletScreen(),
+          settings: settings,
+        );
+
+      case notifications:
+        return MaterialPageRoute(
+          builder: (_) => const NotificationsScreen(),
           settings: settings,
         );
 

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/manufacturer_constants.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../../data/models/odometer_reading_model.dart';
 import '../../../../data/models/vehicle_model.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../vehicles/presentation/controllers/vehicle_controller.dart';
 import '../controllers/odometer_controller.dart';
 
@@ -23,9 +25,7 @@ class OdometerUpdateScreen extends ConsumerStatefulWidget {
 
 class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
   final _inputController = TextEditingController();
-  final _notesController = TextEditingController();
   String? _selectedVehicleId;
-  bool _isCorrection = false;
   bool _isLoading = false;
 
   @override
@@ -39,8 +39,200 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
   @override
   void dispose() {
     _inputController.dispose();
-    _notesController.dispose();
     super.dispose();
+  }
+
+  /// نموذج تصحيح قراءة عداد محددة
+  void _showCorrectionFormModal(
+    BuildContext context,
+    String vehicleId,
+    OdometerReadingModel originalReading,
+  ) {
+    final newOdoController = TextEditingController();
+    bool allowOutOfOrder = false;
+    String? inlineError;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (modalCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final formattedOld = originalReading.readingKm
+                .toString()
+                .replaceAllMapped(
+                  RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+                  (m) => '${m[1]},',
+                );
+
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 24,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'تصحيح قراءة سابقة',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => Navigator.pop(modalCtx),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderLight),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'القراءة المسجلة: $formattedOld كم',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'تاريخ القراءة الأصلية: ${AppDateFormatter.format(originalReading.readingDate)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: newOdoController,
+                      autofocus: false,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'القراءة الصحيحة (كم) *',
+                        hintText: 'مثال: 343600',
+                        prefixIcon: Icon(
+                          Icons.speed_rounded,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: allowOutOfOrder,
+                      onChanged: (val) {
+                        setModalState(() {
+                          allowOutOfOrder = val ?? false;
+                          inlineError = null;
+                        });
+                      },
+                      title: const Text(
+                        'تجاوز التحقق من التسلسل الزمني',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: const Text(
+                        'فعّله فقط في حال استبدال العداد أو إعادة ضبطه',
+                        style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                      ),
+                    ),
+                    if (inlineError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        inlineError!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.statusDanger,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () async {
+                        final raw = newOdoController.text.trim();
+                        final newKm = int.tryParse(raw);
+                        if (newKm == null || newKm < 0) {
+                          setModalState(() {
+                            inlineError = 'يرجى إدخال قراءة صحيحة غير سالبة.';
+                          });
+                          return;
+                        }
+
+                        final res = await ref
+                            .read(odometerNotifierProvider)
+                            .correctReading(
+                              originalReadingId: originalReading.id,
+                              vehicleId: vehicleId,
+                              newReadingKm: newKm,
+                              reason: null,
+                              allowOutOfOrder: allowOutOfOrder,
+                            );
+
+                        if (!res.success) {
+                          setModalState(() {
+                            inlineError = res.errorMessage ?? 'تعذر حفظ التصحيح.';
+                          });
+                          return;
+                        }
+
+                        if (!modalCtx.mounted || !context.mounted) return;
+                        Navigator.pop(modalCtx);
+                        AppTopFeedback.showSuccess(
+                          context,
+                          'تم تصحيح القراءة وتحديث البيانات المرتبطة بنجاح',
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        minimumSize: const Size.fromHeight(50),
+                      ),
+                      child: const Text(
+                        'حفظ التصحيح',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   /// نافذة منبثقة أو ورقة سفلية لإدخال القراءة الجديدة
@@ -50,8 +242,6 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
     String vehicleId,
   ) {
     _inputController.clear();
-    _notesController.clear();
-    _isCorrection = false;
 
     showModalBottomSheet(
       context: context,
@@ -79,14 +269,11 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          _isCorrection
-                              ? 'تصحيح قراءة خاطئة'
-                              : 'تسجيل قراءة عداد جديدة',
-                          style: const TextStyle(
+                        const Text(
+                          'تسجيل قراءة عداد جديدة',
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
                           ),
                         ),
                         IconButton(
@@ -108,13 +295,12 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                     // حقل إدخال القراءة
                     TextField(
                       controller: _inputController,
-                      autofocus: true,
+                      autofocus: false,
                       keyboardType: TextInputType.number,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
                       ),
                       decoration: InputDecoration(
                         labelText: 'القراءة الجديدة (كم) *',
@@ -125,45 +311,6 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
-
-                    // خيار تصحيح قراءة سابقة إذا كانت أقل
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _isCorrection,
-                      onChanged: (val) {
-                        setModalState(() {
-                          _isCorrection = val ?? false;
-                        });
-                      },
-                      title: const Text(
-                        'هذا تصحيح لقراءة سابقة غير صحيحة',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: const Text(
-                        'استخدم هذا الخيار فقط إذا كنت تصحح خطأً في القراءة السابقة',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _notesController,
-                      decoration: const InputDecoration(
-                        labelText: 'ملاحظات (اختياري)',
-                        hintText: 'سبب التحديث أو أي ملاحظات',
-                        prefixIcon: Icon(
-                          Icons.notes_rounded,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 24),
 
                     // زر حفظ القراءة
@@ -171,38 +318,31 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                       onPressed: () async {
                         final text = _inputController.text.trim();
                         if (text.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('يرجى إدخال قراءة العداد'),
-                            ),
+                          AppTopFeedback.showWarning(
+                            context,
+                            'يرجى إدخال قراءة العداد',
                           );
                           return;
                         }
 
                         final newOdo = int.tryParse(text);
                         if (newOdo == null || newOdo < 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('يرجى إدخال رقم صحيح غير سالب'),
-                            ),
+                          AppTopFeedback.showWarning(
+                            context,
+                            'يرجى إدخال رقم صحيح غير سالب',
                           );
                           return;
                         }
 
-                        // التحقق وفق القسم 7.2: لا يجوز أن تكون أقل دون تفعيل التصحيح
-                        if (newOdo < currentOdo && !_isCorrection) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'القراءة أقل من السابقة، استخدم خيار التصحيح إذا كان تعديلاً لقراءة خاطئة',
-                              ),
-                              backgroundColor: AppColors.statusDanger,
-                            ),
+                        // التحقق: القراءة الجديدة يجب أن تكون أكبر من أو تساوي القراءة الحالية
+                        if (newOdo < currentOdo) {
+                          AppTopFeedback.showError(
+                            context,
+                            'القراءة الجديدة أقل من الحالية، استخدم زر "تصحيح القراءة السابقة" لتعديل آخر قراءة.',
                           );
                           return;
                         }
 
-                        final messenger = ScaffoldMessenger.of(context);
                         Navigator.pop(modalCtx);
                         setState(() => _isLoading = true);
 
@@ -212,20 +352,20 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                               vehicleId: vehicleId,
                               readingKm: newOdo,
                               readingDate: DateTime.now(),
-                              notes: _notesController.text.trim().isNotEmpty
-                                  ? _notesController.text.trim()
-                                  : null,
                             );
 
                         if (!mounted) return;
                         setState(() => _isLoading = false);
 
                         if (success) {
-                          messenger.showSnackBar(
-                            const SnackBar(
-                              content: Text('تم تحديث قراءة العداد بنجاح'),
-                              backgroundColor: AppColors.statusGood,
-                            ),
+                          AppTopFeedback.showSuccess(
+                            this.context,
+                            'تم تحديث قراءة العداد بنجاح',
+                          );
+                        } else {
+                          AppTopFeedback.showError(
+                            this.context,
+                            'تعذر تحديث قراءة العداد',
                           );
                         }
                       },
@@ -324,7 +464,7 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                         vertical: 24,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+        color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: AppColors.border),
                         boxShadow: [
@@ -351,7 +491,6 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                                 style: const TextStyle(
                                   fontSize: 36,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -409,6 +548,50 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                               ),
                             ),
                           ),
+                          const SizedBox(height: 10),
+                          // زر تصحيح آخر قراءة سابقة فقط (للحفاظ على سلامة السجل التاريخي)
+                          SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: OutlinedButton.icon(
+                              onPressed: _isLoading
+                                  ? null
+                                  : () {
+                                      final readings = historyAsync.value ?? [];
+                                      if (readings.isEmpty) {
+                                        AppTopFeedback.showInfo(
+                                          context,
+                                          'لا توجد قراءة سابقة لتصحيحها',
+                                        );
+                                        return;
+                                      }
+                                      _showCorrectionFormModal(
+                                        context,
+                                        currentVehicle!.id,
+                                        readings.first,
+                                      );
+                                    },
+                              icon: const Icon(
+                                Icons.edit_note_rounded,
+                                color: AppColors.primary,
+                                size: 22,
+                              ),
+                              label: const Text(
+                                'تصحيح القراءة السابقة',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: AppColors.primary),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -420,7 +603,7 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+        color: Colors.white,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: AppColors.border),
                         boxShadow: [
@@ -439,7 +622,6 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 12),
@@ -516,7 +698,6 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                                             style: const TextStyle(
                                               fontSize: 15,
                                               fontWeight: FontWeight.bold,
-                                              color: AppColors.textPrimary,
                                             ),
                                           ),
                                         ],
@@ -613,7 +794,7 @@ class _OdometerUpdateScreenState extends ConsumerState<OdometerUpdateScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(

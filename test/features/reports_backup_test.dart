@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_cars/data/models/backup_manifest_model.dart';
+import 'package:my_cars/data/repositories/backup_repository.dart';
 import 'package:my_cars/features/backup/presentation/screens/backup_screen.dart';
 import 'package:my_cars/features/reports/domain/models/report_data.dart';
 import 'package:my_cars/features/reports/presentation/controllers/reports_controller.dart';
@@ -95,15 +97,24 @@ void main() {
     testWidgets('BackupScreen renders export and restore cards', (
       tester,
     ) async {
-      await tester.pumpWidget(buildTestApp(const BackupScreen()));
+      await tester.pumpWidget(
+        buildTestApp(
+          const BackupScreen(),
+          overrides: [
+            backupStatusProvider.overrideWith(
+              (ref) async => const BackupStatusSnapshot(),
+            ),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('النسخ الاحتياطي والاستعادة'), findsOneWidget);
-      expect(find.text('النسخ الاحتياطي الشامل بالبصمة الرقمية'), findsOneWidget);
-      expect(find.text('تصدير نسخة احتياطية شاملة (.zip)'), findsOneWidget);
+      expect(find.text('حماية بياناتك'), findsOneWidget);
+      expect(find.text('النسخ الاحتياطي التلقائي'), findsOneWidget);
+      expect(find.text('تصدير ومشاركة النسخة الشاملة (.zip)'), findsOneWidget);
       expect(find.text('استعادة نسخة احتياطية (.zip / .db)'), findsOneWidget);
-      expect(find.text('تصدير ومشاركة النسخة الشاملة'), findsOneWidget);
-      expect(find.text('اختيار ملف واستعادة البيانات'), findsOneWidget);
+      expect(find.text('استيراد نسخة من الهاتف'), findsOneWidget);
     });
 
     testWidgets('SettingsScreen renders menu items', (tester) async {

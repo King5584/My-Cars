@@ -6,17 +6,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../app/theme/app_colors.dart';
+import '../../../../core/constants/maintenance_categories.dart';
+import '../../../../core/services/feature_discovery_badges.dart';
 import '../../../../core/constants/manufacturer_constants.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/image_path_helper.dart';
+import '../../../../data/models/maintenance_image_model.dart';
+import '../../../../data/models/maintenance_item_model.dart';
 import '../../../../data/models/maintenance_record_model.dart';
 import '../../../../data/models/vehicle_model.dart';
+import '../../../../domain/services/expense_calculation_service.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../odometer/presentation/controllers/odometer_controller.dart';
 import '../../../vehicles/presentation/controllers/vehicle_controller.dart';
 
 import 'package:my_cars/features/settings/presentation/controllers/currency_controller.dart';
 
 import '../controllers/maintenance_controller.dart';
+import '../widgets/additional_maintenance_item_card.dart';
+import 'maintenance_details_screen.dart';
 
 /// شاشة إضافة أو تعديل عملية صيانة (SCR-09)
 /// مطابقة لمواصفات القسم 9.3 وقاعدة تغيير الزيت في القسم 8.7
@@ -24,12 +32,16 @@ class AddEditMaintenanceScreen extends ConsumerStatefulWidget {
   final VehicleModel? vehicle;
   final MaintenanceRecordModel? recordToEdit;
   final String? initialCategory;
+  final String? initialPeriodicTypeCode;
+  final String? initialTitle;
 
   const AddEditMaintenanceScreen({
     super.key,
     this.vehicle,
     this.recordToEdit,
     this.initialCategory,
+    this.initialPeriodicTypeCode,
+    this.initialTitle,
   });
 
   @override
@@ -43,23 +55,8 @@ class _AddEditMaintenanceScreenState
   final ImagePicker _picker = ImagePicker();
   VehicleModel? _selectedVehicle;
 
-  // أنواع الصيانة الافتراضية المحددة في القسم 9.2
-  static const List<String> _categories = [
-    'تغيير زيت المحرك',
-    'تغيير فلتر الزيت',
-    'تغيير فلتر الهواء',
-    'تغيير فلتر الوقود',
-    'تغيير فلتر المكيف',
-    'صيانة الفرامل',
-    'تغيير الإطارات',
-    'صيانة البطارية',
-    'صيانة نظام التبريد',
-    'صيانة ناقل الحركة',
-    'الصيانة الدورية',
-    'إصلاح ميكانيكي',
-    'إصلاح كهربائي',
-    'صيانة أخرى',
-  ];
+  // أنواع الصيانة الموحدة من المرجع الواحد للمشروع
+  static const List<String> _categories = MaintenanceCategories.all;
 
   late String _selectedCategory;
   late TextEditingController _titleController;
@@ -69,13 +66,20 @@ class _AddEditMaintenanceScreenState
   late TextEditingController _totalCostController;
   late TextEditingController _workshopController;
   late TextEditingController _oilTypeController;
+  late TextEditingController _oilBrandController;
   late TextEditingController _nextOilIntervalController;
   late TextEditingController _notesController;
 
-  String? _invoiceImagePath;
+  final List<MaintenanceImageModel> _invoiceImages = [];
+  int _imageIdCounter = 0;
   late DateTime _serviceDate;
   bool _isLoading = false;
   bool _userManuallyEditedTotal = false;
+
+  // حالة الأعمال الإضافية ضمن الفاتورة
+  bool _hasAdditionalItems = false;
+  final List<AdditionalMaintenanceItemDraft> _additionalItems = [];
+  int _itemIdCounter = 0;
 
   // لتتبع التغير الفعلي في نصوص القطع والأجور ومنع إعادة الحساب عند مجرد النقر
   String _lastPartsText = '';
@@ -87,44 +91,84 @@ class _AddEditMaintenanceScreenState
     final edit = widget.recordToEdit;
 
     // تهيئة فئة الصيانة والتأكد من مطابقتها للقائمة المنسدلة
-    String initialCat = edit?.category ?? widget.initialCategory ?? 'تغيير زيت المحرك';
-    if (initialCat == 'oil_change') {
-      initialCat = 'تغيير زيت المحرك';
-    } else if (!_categories.contains(initialCat)) {
-      initialCat = 'صيانة أخرى';
-    }
+    final String initialCat = MaintenanceCategories.normalize(
+      edit?.category ?? widget.initialCategory ?? MaintenanceCategories.oilChange,
+    );
     _selectedCategory = initialCat;
     _serviceDate = edit?.serviceDate ?? DateTime.now();
-    _invoiceImagePath = edit?.invoiceImagePath;
+
+    // تهيئة صور الفاتورة المرفقة (مع التوافق العكسي للصورة المفردة القديمة)
+    if (edit != null) {
+      if (edit.images.isNotEmpty) {
+        _invoiceImages.addAll(edit.images);
+      } else if (edit.invoiceImagePath != null &&
+          edit.invoiceImagePath!.trim().isNotEmpty) {
+        _invoiceImages.add(
+          MaintenanceImageModel(
+            id: 'img_legacy_${edit.id}',
+            maintenanceRecordId: edit.id,
+            imagePath: edit.invoiceImagePath!.trim(),
+            sortOrder: 0,
+            createdAt: edit.createdAt,
+          ),
+        );
+      }
+    }
 
     _titleController = TextEditingController(
-      text: edit?.title ?? initialCat,
+      text: edit?.title ?? widget.initialTitle ?? initialCat,
     );
     _odometerController = TextEditingController(
       text: edit != null ? edit.odometerKm.toString() : '',
     );
 
-    // تحويل الوحدات الصغرى (الهللات) إلى الريال مع إزالة الكسور الصفرية الزائدة
-    String formatMinorToSAR(int minor) {
-      if (minor <= 0) return '';
-      final val = minor / 100.0;
-      return (val % 1 == 0) ? val.toInt().toString() : val.toString();
-    }
-
-    String formatTotalMinorToSAR(int minor) {
-      final val = minor / 100.0;
-      return (val % 1 == 0) ? val.toInt().toString() : val.toString();
-    }
+    // عند التعديل، نعرض تكلفة العملية الرئيسية وحدها (إجمالي الزيارة - الأعمال الإضافية)
+    final initialPartsMinor = edit != null ? edit.primaryPartsCostMinor : 0;
+    final initialLaborMinor = edit != null ? edit.primaryLaborCostMinor : 0;
+    final initialTotalMinor = edit != null ? edit.primaryTotalCostMinor : 0;
 
     _partsCostController = TextEditingController(
-      text: edit != null ? formatMinorToSAR(edit.partsCostMinor) : '',
+      text: edit != null
+          ? ExpenseCalculationService.formatMinorToInput(
+              initialPartsMinor,
+              emptyWhenZero: true,
+            )
+          : '',
     );
     _laborCostController = TextEditingController(
-      text: edit != null ? formatMinorToSAR(edit.laborCostMinor) : '',
+      text: edit != null
+          ? ExpenseCalculationService.formatMinorToInput(
+              initialLaborMinor,
+              emptyWhenZero: true,
+            )
+          : '',
     );
     _totalCostController = TextEditingController(
-      text: edit != null ? formatTotalMinorToSAR(edit.totalCostMinor) : '',
+      text: edit != null
+          ? ExpenseCalculationService.formatMinorToInput(initialTotalMinor)
+          : '',
     );
+
+    // تهيئة الأعمال الإضافية إن وجدت في وضع التعديل
+    if (edit != null && edit.items.isNotEmpty) {
+      _hasAdditionalItems = true;
+      for (final item in edit.items) {
+        _additionalItems.add(
+          AdditionalMaintenanceItemDraft(
+            id: item.id,
+            createdAt: item.createdAt,
+            category: MaintenanceCategories.normalize(item.category),
+            isExpanded: false,
+            title: item.title,
+            description: item.description ?? '',
+            partsCost: ExpenseCalculationService.formatMinorToInput(
+              item.partsCostMinor,
+              emptyWhenZero: true,
+            ),
+          ),
+        );
+      }
+    }
 
     // حفظ القيم الابتدائية للنصوص عند فتح الشاشة
     _lastPartsText = _partsCostController.text;
@@ -134,6 +178,7 @@ class _AddEditMaintenanceScreenState
     _oilTypeController = TextEditingController(
       text: edit?.oilType ?? widget.vehicle?.oilType ?? '5W-30',
     );
+    _oilBrandController = TextEditingController(text: edit?.oilBrand ?? '');
     _nextOilIntervalController = TextEditingController(
       text: edit?.nextOilIntervalKm != null
           ? edit!.nextOilIntervalKm.toString()
@@ -160,8 +205,12 @@ class _AddEditMaintenanceScreenState
     _totalCostController.dispose();
     _workshopController.dispose();
     _oilTypeController.dispose();
+    _oilBrandController.dispose();
     _nextOilIntervalController.dispose();
     _notesController.dispose();
+    for (final draft in _additionalItems) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
@@ -191,13 +240,13 @@ class _AddEditMaintenanceScreenState
       return;
     }
 
-    final parts = double.tryParse(partsText) ?? 0.0;
-    final labor = double.tryParse(laborText) ?? 0.0;
-    final sum = parts + labor;
+    final partsMinor =
+        ExpenseCalculationService.parseMajorToMinor(partsText);
+    final laborMinor =
+        ExpenseCalculationService.parseMajorToMinor(laborText);
+    final sumMinor = partsMinor + laborMinor;
 
-    final formattedSum = (sum % 1 == 0)
-        ? sum.toInt().toString()
-        : sum.toStringAsFixed(2);
+    final formattedSum = ExpenseCalculationService.formatMinorToInput(sumMinor);
 
     if (_totalCostController.text != formattedSum) {
       _totalCostController.value = TextEditingValue(
@@ -205,11 +254,143 @@ class _AddEditMaintenanceScreenState
         selection: TextSelection.collapsed(offset: formattedSum.length),
       );
     }
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   bool get _isOilChange =>
-      _selectedCategory == 'تغيير زيت المحرك' ||
-      _selectedCategory == 'oil_change';
+      MaintenanceCategories.isOilChangeCategory(_selectedCategory);
+
+  int get _primaryPartsMinor =>
+      ExpenseCalculationService.parseMajorToMinor(_partsCostController.text);
+  int get _primaryLaborMinor =>
+      ExpenseCalculationService.parseMajorToMinor(_laborCostController.text);
+  int get _primaryTotalMinor =>
+      ExpenseCalculationService.parseMajorToMinor(_totalCostController.text);
+
+  void _addAdditionalItem() {
+    final now = DateTime.now();
+    _itemIdCounter++;
+    setState(() {
+      _hasAdditionalItems = true;
+      _additionalItems.add(
+        AdditionalMaintenanceItemDraft(
+          id: 'item_${now.millisecondsSinceEpoch}_$_itemIdCounter',
+          createdAt: now,
+          category: MaintenanceCategories.oilFilter,
+          isExpanded: true,
+        ),
+      );
+    });
+  }
+
+  Future<void> _onToggleAdditionalItems(bool? value) async {
+    final checked = value ?? false;
+    if (checked) {
+      setState(() {
+        _hasAdditionalItems = true;
+        if (_additionalItems.isEmpty) {
+          final now = DateTime.now();
+          _itemIdCounter++;
+          _additionalItems.add(
+            AdditionalMaintenanceItemDraft(
+              id: 'item_${now.millisecondsSinceEpoch}_$_itemIdCounter',
+              createdAt: now,
+              category: MaintenanceCategories.oilFilter,
+              isExpanded: true,
+            ),
+          );
+        }
+      });
+      return;
+    }
+
+    // عند إلغاء التفعيل: نطلب تأكيداً إذا كانت هناك بيانات مدخلة
+    final hasEnteredData = _additionalItems.any((d) => d.hasAnyData);
+    if (!hasEnteredData) {
+      setState(() {
+        _hasAdditionalItems = false;
+        for (final d in _additionalItems) {
+          d.dispose();
+        }
+        _additionalItems.clear();
+      });
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء الأعمال الإضافية'),
+        content: const Text(
+          'توجد بيانات مدخلة في الأعمال الإضافية. هل أنت متأكد من إخفاء هذه الأعمال وإزالتها من الفاتورة؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('تراجع'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.statusDanger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إزالة'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true && mounted) {
+      setState(() {
+        _hasAdditionalItems = false;
+        for (final d in _additionalItems) {
+          d.dispose();
+        }
+        _additionalItems.clear();
+      });
+    }
+  }
+
+  Future<void> _removeAdditionalItem(int index) async {
+    final draft = _additionalItems[index];
+    if (draft.hasAnyData) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('حذف عمل الصيانة'),
+          content: Text(
+            'هل أنت متأكد من حذف "${draft.titleController.text.trim().isNotEmpty ? draft.titleController.text.trim() : draft.category}"؟',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.statusDanger,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+    }
+
+    setState(() {
+      final removed = _additionalItems.removeAt(index);
+      removed.dispose();
+      if (_additionalItems.isEmpty) {
+        _hasAdditionalItems = false;
+      }
+    });
+  }
 
   Future<void> _pickServiceDate() async {
     final picked = await showDatePicker(
@@ -225,7 +406,7 @@ class _AddEditMaintenanceScreenState
     }
   }
 
-  /// التقاط صورة الفاتورة عبر الكاميرا أو المعرض وحفظ المسار المحلي
+  /// التقاط صورة فاتورة عبر الكاميرا أو المعرض وإضافتها للقائمة مع منع التكرار
   Future<void> _pickInvoiceImage(ImageSource source) async {
     try {
       final pickedFile = await _picker.pickImage(
@@ -235,24 +416,48 @@ class _AddEditMaintenanceScreenState
         imageQuality: 85,
       );
 
-      if (pickedFile != null) {
-        setState(() {
-          _invoiceImagePath = pickedFile.path;
-        });
+      if (pickedFile == null) return;
+      final newPath = pickedFile.path.trim();
+      if (newPath.isEmpty) return;
+
+      final alreadyAdded = _invoiceImages.any(
+        (img) => img.imagePath.trim() == newPath,
+      );
+      if (alreadyAdded) {
+        if (mounted) {
+          AppTopFeedback.showInfo(context, 'تم إرفاق هذه الصورة مسبقاً');
+        }
+        return;
       }
+
+      final now = DateTime.now();
+      _imageIdCounter++;
+      setState(() {
+        _invoiceImages.add(
+          MaintenanceImageModel(
+            id: 'img_${now.millisecondsSinceEpoch}_$_imageIdCounter',
+            maintenanceRecordId: widget.recordToEdit?.id ?? '',
+            imagePath: newPath,
+            sortOrder: _invoiceImages.length,
+            createdAt: now,
+          ),
+        );
+      });
+      // إنقاص عداد شارة تعدد الصور (تظهر لمرتين للدلالة على إمكانية إرفاق عدة صور)
+      ref
+          .read(featureBadgesProvider.notifier)
+          .dismiss(FeatureBadgeKey.maintenanceAddInvoiceImage);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر اختيار صورة الفاتورة، يرجى المحاولة مرة أخرى'),
-            backgroundColor: AppColors.statusDanger,
-          ),
+        AppTopFeedback.showError(
+          context,
+          'تعذر اختيار صورة الفاتورة، يرجى المحاولة مرة أخرى',
         );
       }
     }
   }
 
-  /// إظهار قائمة خيارات إرفاق الفاتورة (كاميرا / معرض / حذف)
+  /// إظهار قائمة خيارات إرفاق صورة فاتورة (كاميرا / معرض)
   void _showInvoicePickerSheet() {
     showModalBottomSheet(
       context: context,
@@ -267,11 +472,10 @@ class _AddEditMaintenanceScreenState
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text(
-                  'إرفاق صورة الفاتورة',
+                  'إضافة صورة للفاتورة',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -297,23 +501,6 @@ class _AddEditMaintenanceScreenState
                     _pickInvoiceImage(ImageSource.gallery);
                   },
                 ),
-                if (_invoiceImagePath != null && _invoiceImagePath!.isNotEmpty)
-                  ListTile(
-                    leading: const Icon(
-                      Icons.delete_outline_rounded,
-                      color: AppColors.statusDanger,
-                    ),
-                    title: const Text(
-                      'حذف صورة الفاتورة',
-                      style: TextStyle(color: AppColors.statusDanger),
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      setState(() {
-                        _invoiceImagePath = null;
-                      });
-                    },
-                  ),
               ],
             ),
           ),
@@ -336,62 +523,99 @@ class _AddEditMaintenanceScreenState
 
     final vehicleId = widget.recordToEdit?.vehicleId ?? activeVehicle?.id;
     if (vehicleId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى اختيار السيارة أولاً')),
-      );
+      AppTopFeedback.showWarning(context, 'يرجى اختيار السيارة أولاً');
       return;
     }
 
     final odoKm = int.tryParse(_odometerController.text.trim());
     if (odoKm == null || odoKm < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى إدخال قراءة عداد صحيحة')),
-      );
+      AppTopFeedback.showWarning(context, 'يرجى إدخال قراءة عداد صحيحة');
       return;
     }
 
-    final totalVal = double.tryParse(_totalCostController.text.trim()) ?? 0.0;
-    final partsVal = double.tryParse(_partsCostController.text.trim()) ?? 0.0;
-    final laborVal = double.tryParse(_laborCostController.text.trim()) ?? 0.0;
+    final now = DateTime.now();
+    final recordId =
+        widget.recordToEdit?.id ?? 'maint_${now.millisecondsSinceEpoch}';
 
-    final totalMinor = (totalVal * 100).round();
-    final partsMinor = (partsVal * 100).round();
-    final laborMinor = (laborVal * 100).round();
+    final List<MaintenanceItemModel> savedItems = [];
+    if (_hasAdditionalItems) {
+      for (int i = 0; i < _additionalItems.length; i++) {
+        final draft = _additionalItems[i];
+        final itemParts = draft.partsCostMinor;
+        savedItems.add(
+          MaintenanceItemModel(
+            id: draft.id,
+            maintenanceRecordId: recordId,
+            category: draft.category,
+            title: draft.titleController.text.trim(),
+            description: draft.descriptionController.text.trim().isNotEmpty
+                ? draft.descriptionController.text.trim()
+                : null,
+            partsCostMinor: itemParts,
+            laborCostMinor: 0,
+            totalCostMinor: itemParts,
+            sortOrder: i,
+            createdAt: draft.createdAt,
+            updatedAt: now,
+          ),
+        );
+      }
+    }
+
+    // إجمالي الفاتورة يعتمد على القسم الرئيسي فقط ولا تُجمع تكاليف الأعمال الإضافية
+    final primaryPartsMinor = _primaryPartsMinor;
+    final primaryLaborMinor = _primaryLaborMinor;
+    final primaryTotalMinor = _primaryTotalMinor;
+
+    final savedImages = List<MaintenanceImageModel>.generate(
+      _invoiceImages.length,
+      (i) => _invoiceImages[i].copyWith(
+        maintenanceRecordId: recordId,
+        sortOrder: i,
+      ),
+    );
 
     int? nextInterval;
     if (_isOilChange) {
       nextInterval = int.tryParse(_nextOilIntervalController.text.trim());
     }
 
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
     setState(() => _isLoading = true);
 
-    final now = DateTime.now();
     final record = MaintenanceRecordModel(
-      id: widget.recordToEdit?.id ?? 'maint_${now.millisecondsSinceEpoch}',
+      id: recordId,
       vehicleId: vehicleId,
       category: _selectedCategory,
       title: _titleController.text.trim(),
       serviceDate: _serviceDate,
       odometerKm: odoKm,
-      partsCostMinor: partsMinor,
-      laborCostMinor: laborMinor,
-      totalCostMinor: totalMinor,
+      partsCostMinor: primaryPartsMinor,
+      laborCostMinor: primaryLaborMinor,
+      totalCostMinor: primaryTotalMinor,
       workshopName: _workshopController.text.trim().isNotEmpty
           ? _workshopController.text.trim()
           : null,
       oilType: _isOilChange && _oilTypeController.text.trim().isNotEmpty
           ? _oilTypeController.text.trim()
           : null,
+      oilBrand: _isOilChange && _oilBrandController.text.trim().isNotEmpty
+          ? _oilBrandController.text.trim()
+          : null,
       nextOilIntervalKm: nextInterval,
       notes: _notesController.text.trim().isNotEmpty
           ? _notesController.text.trim()
           : null,
-      invoiceImagePath: _invoiceImagePath,
+      invoiceImagePath:
+          savedImages.isNotEmpty ? savedImages.first.imagePath : null,
+      periodicTypeCode:
+          widget.recordToEdit?.periodicTypeCode ??
+          widget.initialPeriodicTypeCode,
       createdAt: widget.recordToEdit?.createdAt ?? now,
       updatedAt: now,
+      items: savedItems,
+      images: savedImages,
     );
 
     bool success;
@@ -405,23 +629,17 @@ class _AddEditMaintenanceScreenState
     setState(() => _isLoading = false);
 
     if (success) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            widget.recordToEdit != null
-                ? 'تم تحديث بيانات الصيانة بنجاح'
-                : 'تمت إضافة عملية الصيانة بنجاح',
-          ),
-          backgroundColor: AppColors.statusGood,
-        ),
+      AppTopFeedback.showSuccess(
+        context,
+        widget.recordToEdit != null
+            ? 'تم تحديث بيانات الصيانة بنجاح'
+            : 'تمت إضافة عملية الصيانة بنجاح',
       );
       navigator.pop();
     } else {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('حدث خطأ أثناء حفظ السجل، يرجى المحاولة ثانية'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'حدث خطأ أثناء حفظ السجل، يرجى المحاولة ثانية',
       );
     }
   }
@@ -474,7 +692,7 @@ class _AddEditMaintenanceScreenState
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+        color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -486,7 +704,6 @@ class _AddEditMaintenanceScreenState
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -666,6 +883,22 @@ class _AddEditMaintenanceScreenState
 
                         const SizedBox(height: 14),
 
+                        // ماركة الزيت (اختياري)
+                        TextFormField(
+                          controller: _oilBrandController,
+                          decoration: const InputDecoration(
+                            labelText: 'ماركة الزيت (اختياري)',
+                            hintText: 'مثال: بترومين، موبيل، شل',
+                            prefixIcon: Icon(
+                              Icons.branding_watermark_outlined,
+                              color: Color(0xFFD97706),
+                            ),
+                            fillColor: Colors.white,
+                          ),
+                        ),
+
+                        const SizedBox(height: 14),
+
                         // فترة تغيير الزيت القادمة
                         TextFormField(
                           controller: _nextOilIntervalController,
@@ -695,13 +928,17 @@ class _AddEditMaintenanceScreenState
                   ),
                 ],
 
+                // 3. قسم الأعمال الإضافية (Checkbox وقائمة الأعمال)
+                const SizedBox(height: 16),
+                _buildAdditionalItemsSection(),
+
                 const SizedBox(height: 16),
 
-                // 4. بطاقة التكاليف المالية (القسم 9.4)
+                // 4. قسم التكاليف والمصروفات الرئيسية (مصدر إجمالي الفاتورة الوحيد)
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+        color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -713,14 +950,13 @@ class _AddEditMaintenanceScreenState
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 16),
 
                       Row(
                         children: [
-                          // تكلفة قطع الغيار
+                          // تكلفة قطع الغيار الرئيسية
                           Expanded(
                             child: TextFormField(
                               controller: _partsCostController,
@@ -743,7 +979,7 @@ class _AddEditMaintenanceScreenState
                             ),
                           ),
                           const SizedBox(width: 12),
-                          // أجرة العمل
+                          // أجرة الفني الرئيسية
                           Expanded(
                             child: TextFormField(
                               controller: _laborCostController,
@@ -770,13 +1006,16 @@ class _AddEditMaintenanceScreenState
 
                       const SizedBox(height: 16),
 
-                      // إجمالي التكلفة
+                      // إجمالي التكلفة الكلية (للصيانة الرئيسية فقط)
                       TextFormField(
                         controller: _totalCostController,
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        onChanged: (_) => _userManuallyEditedTotal = true,
+                        onChanged: (_) {
+                          _userManuallyEditedTotal = true;
+                          setState(() {});
+                        },
                         decoration: InputDecoration(
                           labelText:
                               'إجمالي التكلفة الكلية (${ref.watch(currencySymbolProvider)}) *',
@@ -799,11 +1038,11 @@ class _AddEditMaintenanceScreenState
 
                 const SizedBox(height: 16),
 
-                // 5. بطاقة البيانات الاختيارية (اسم المركز والملاحظات)
+                // 5. معلومات إضافية (اختياري): اسم المركز والملاحظات
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+        color: Colors.white,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -815,7 +1054,6 @@ class _AddEditMaintenanceScreenState
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -854,7 +1092,7 @@ class _AddEditMaintenanceScreenState
 
                 const SizedBox(height: 16),
 
-                // 6. بطاقة إرفاق صورة الفاتورة (اختياري)
+                // 6. قسم فاتورة الصيانة وإرفاق الصور المتعددة
                 _buildInvoiceSection(),
 
                 const SizedBox(height: 24),
@@ -909,8 +1147,8 @@ class _AddEditMaintenanceScreenState
       backgroundColor: Colors.transparent,
       builder: (modalCtx) => Container(
         padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+        color: Colors.white,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
@@ -933,7 +1171,6 @@ class _AddEditMaintenanceScreenState
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
               ),
             ),
             const SizedBox(height: 12),
@@ -1004,7 +1241,7 @@ class _AddEditMaintenanceScreenState
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: Colors.white,
+        color: Colors.white,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: AppColors.border, width: 1.2),
           boxShadow: [
@@ -1059,7 +1296,6 @@ class _AddEditMaintenanceScreenState
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1154,11 +1390,125 @@ class _AddEditMaintenanceScreenState
     );
   }
 
-  /// ودجت قسم إرفاق ومعاينة صورة الفاتورة
+  /// قسم أعمال الصيانة الإضافية ضمن نفس الفاتورة (قابل للطي والفتح)
+  Widget _buildAdditionalItemsSection() {
+    final currency = ref.watch(currencySymbolProvider);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: _hasAdditionalItems
+              ? AppColors.primary.withValues(alpha: 0.35)
+              : AppColors.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FeatureNewHighlight(
+            active: ref
+                .watch(featureBadgesProvider)
+                .containsKey(FeatureBadgeKey.maintenanceAdditionalItems),
+            borderRadius: BorderRadius.circular(14),
+            child: Material(
+              color: Colors.transparent,
+              child: CheckboxListTile(
+                value: _hasAdditionalItems,
+                onChanged: (value) {
+                  ref
+                      .read(featureBadgesProvider.notifier)
+                      .dismiss(FeatureBadgeKey.maintenanceAdditionalItems);
+                  _onToggleAdditionalItems(value);
+                },
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                controlAffinity: ListTileControlAffinity.leading,
+                activeColor: AppColors.primary,
+                title: const Text(
+                  'هل توجد أعمال صيانة إضافية ضمن هذه الفاتورة؟',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                subtitle: const Text(
+                  'سجّل الفلاتر أو الفرامل أو أي أعمال أخرى ضمن نفس الزيارة والفاتورة',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeInOut,
+            alignment: Alignment.topCenter,
+            child: _hasAdditionalItems
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 8),
+                      const Divider(height: 1, color: AppColors.borderLight),
+                      const SizedBox(height: 14),
+                      ...List.generate(_additionalItems.length, (index) {
+                        final draft = _additionalItems[index];
+                        return AdditionalMaintenanceItemCard(
+                          key: ValueKey(draft.id),
+                          index: index,
+                          draft: draft,
+                          currencySymbol: currency,
+                          primaryIsOilChange: _isOilChange,
+                          onChanged: () => setState(() {}),
+                          onToggleExpand: () {
+                            setState(() {
+                              draft.isExpanded = !draft.isExpanded;
+                            });
+                          },
+                          onDelete: () => _removeAdditionalItem(index),
+                        );
+                      }),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _addAdditionalItem,
+                          icon: const Icon(
+                            Icons.add_circle_outline_rounded,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                          label: const Text(
+                            'إضافة عمل صيانة آخر',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(46),
+                            side: const BorderSide(color: AppColors.primary),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ودجت قسم فاتورة الصيانة وإرفاق عدة صور مع المعاينة والتكبير والحذف
   Widget _buildInvoiceSection() {
-    final resolvedPath = ImagePathHelper.resolveSync(_invoiceImagePath);
-    final hasImage = resolvedPath != null && resolvedPath.isNotEmpty;
-    final file = hasImage ? File(resolvedPath) : null;
+    final imageCount = _invoiceImages.length;
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -1186,211 +1536,180 @@ class _AddEditMaintenanceScreenState
               ),
               const SizedBox(width: 10),
               const Text(
-                'إرفاق صورة الفاتورة (اختياري)',
+                'فاتورة الصيانة',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
                 ),
               ),
+              const Spacer(),
+              if (imageCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    imageCount == 1 ? 'صورة واحدة' : '$imageCount صور',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 16),
-          if (hasImage && file != null) ...[
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceVariant.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.borderLight),
+          if (imageCount > 0) ...[
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: imageCount,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1,
               ),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      width: 80,
-                      height: 80,
-                      child: Image.file(
-                        file,
-                        fit: BoxFit.cover,
-                        errorBuilder: (ctx, error, stackTrace) => Container(
-                          color: AppColors.surfaceVariant,
-                          child: const Icon(
-                            Icons.broken_image_rounded,
-                            color: AppColors.textSecondary,
-                            size: 32,
+              itemBuilder: (ctx, index) {
+                final img = _invoiceImages[index];
+                final resolved =
+                    ImagePathHelper.resolveSync(img.imagePath) ?? img.imagePath;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    InkWell(
+                      onTap: () =>
+                          showInvoiceZoomViewer(context, img.imagePath),
+                      borderRadius: BorderRadius.circular(12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            border: Border.all(color: AppColors.borderLight),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Image.file(
+                            File(resolved),
+                            fit: BoxFit.cover,
+                            errorBuilder: (c, e, s) => const Icon(
+                              Icons.broken_image_rounded,
+                              color: AppColors.textSecondary,
+                              size: 28,
+                            ),
                           ),
                         ),
                       ),
                     ),
+                    Positioned(
+                      top: 4,
+                      left: 4,
+                      child: InkWell(
+                        onTap: () {
+                          setState(() {
+                            _invoiceImages.removeAt(index);
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: const BoxDecoration(
+                            color: AppColors.statusDanger,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+          ] else ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceVariant.withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.25),
+                ),
+              ),
+              child: const Column(
+                children: [
+                  Icon(
+                    Icons.add_a_photo_rounded,
+                    color: AppColors.primary,
+                    size: 26,
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'تم إرفاق فاتورة الصيانة',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          file.path.split(Platform.pathSeparator).last,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8.0, // المسافة الأفقية بين الأزرار
-                          runSpacing: 8.0, // المسافة العمودية في حال نزول الزر لسطر جديد
-                          children: [
-                            InkWell(
-                              onTap: _showInvoicePickerSheet,
-                              borderRadius: BorderRadius.circular(8),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.primary.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.edit_rounded,
-                                      size: 14,
-                                      color: AppColors.primary,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'تغيير الصورة',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.primary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _invoiceImagePath = null;
-                                });
-                              },
-                              borderRadius: BorderRadius.circular(8),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 6,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.statusDanger.withValues(
-                                    alpha: 0.1,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 14,
-                                      color: AppColors.statusDanger,
-                                    ),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'حذف الصورة',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.statusDanger,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                  SizedBox(height: 8),
+                  Text(
+                    'يمكنك إرفاق صورة أو أكثر لفاتورة الصيانة (اختياري)',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
                     ),
                   ),
                 ],
               ),
             ),
-          ] else ...[
-            InkWell(
-              onTap: _showInvoicePickerSheet,
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 24,
-                  horizontal: 16,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.3),
-                    style: BorderStyle.solid,
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.add_a_photo_rounded,
-                        color: AppColors.primary,
-                        size: 28,
-                      ),
+            const SizedBox(height: 12),
+          ],
+          Builder(
+            builder: (_) {
+              final imgBadgeRem =
+                  ref.watch(featureBadgesProvider)[
+                      FeatureBadgeKey.maintenanceAddInvoiceImage] ??
+                  0;
+              final badgeText = imgBadgeRem == 1
+                  ? 'جديد · أضف صورة أخرى'
+                  : 'جديد · عدة صور';
+              return FeatureNewHighlight(
+                active: imgBadgeRem > 0,
+                borderRadius: BorderRadius.circular(14),
+                badgeLabel: badgeText,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _showInvoicePickerSheet,
+                    icon: const Icon(
+                      Icons.add_photo_alternate_rounded,
+                      color: AppColors.primary,
+                      size: 20,
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'إرفاق صورة الفاتورة (اختياري)',
+                    label: const Text(
+                      'إضافة صورة',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        color: AppColors.primary,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'اضغط هنا لاختيار صورة من المعرض أو التقاطها بالكاميرا',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      side: const BorderSide(color: AppColors.primary),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+              );
+            },
+          ),
         ],
       ),
     );

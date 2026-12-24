@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../shared/widgets/app_drawer.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../../core/constants/manufacturer_constants.dart';
 import '../../../../core/utils/image_path_helper.dart';
 import '../../../../data/models/vehicle_model.dart';
@@ -246,7 +247,7 @@ class _DocumentsWalletScreenState extends ConsumerState<DocumentsWalletScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
@@ -282,7 +283,7 @@ class _DocumentsWalletScreenState extends ConsumerState<DocumentsWalletScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Icon(
@@ -977,7 +978,7 @@ class _DocumentsWalletScreenState extends ConsumerState<DocumentsWalletScreen> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
           decoration: BoxDecoration(
-            color: Colors.white,
+        color: Colors.white,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: const Color(0xFFE2E8F0)),
             boxShadow: [
@@ -1136,32 +1137,9 @@ class _DocumentsWalletScreenState extends ConsumerState<DocumentsWalletScreen> {
                     .read(documentsProvider.notifier)
                     .deleteDocument(doc.id);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Row(
-                        children: [
-                          const Icon(
-                            Icons.check_circle_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'تم حذف وثيقة "${doc.title}" بنجاح',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      backgroundColor: const Color(0xFF0F172A),
-                      behavior: SnackBarBehavior.floating,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
+                  AppTopFeedback.showSuccess(
+                    context,
+                    'تم حذف وثيقة "${doc.title}" بنجاح',
                   );
                 }
               },
@@ -2108,14 +2086,11 @@ class _DocumentsWalletScreenState extends ConsumerState<DocumentsWalletScreen> {
                             if (!ctx.mounted) return;
                             Navigator.pop(ctx);
                             if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isEditing
-                                      ? 'تم تحديث الوثيقة بنجاح'
-                                      : 'تمت إضافة الوثيقة إلى المحفظة بنجاح',
-                                ),
-                              ),
+                            AppTopFeedback.showSuccess(
+                              context,
+                              isEditing
+                                  ? 'تم تحديث الوثيقة بنجاح'
+                                  : 'تم حفظ الوثيقة بنجاح',
                             );
                           },
                           style: ElevatedButton.styleFrom(

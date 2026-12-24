@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/constants/database_constants.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/image_path_helper.dart';
 import '../../../../data/models/vehicle_model.dart';
 import '../../../../data/repositories/settings_repository.dart';
 import '../../../../data/repositories/vehicle_repository.dart';
+import '../../../../data/repositories/odometer_repository.dart';
 
 /// موفر قائمة السيارات عبر Riverpod باستخدام AsyncNotifier الحديث
 final vehiclesNotifierProvider =
@@ -177,6 +179,7 @@ class VehiclesNotifier extends AsyncNotifier<List<VehicleModel>> {
 
       final allVehicles = await repo.getAllVehicles();
       state = AsyncValue.data(allVehicles);
+      await _refreshOilCycle(vehicle);
       return true;
     } catch (e, st) {
       debugPrint('Error in addVehicle: $e\n$st');
@@ -218,6 +221,7 @@ class VehiclesNotifier extends AsyncNotifier<List<VehicleModel>> {
 
       final allVehicles = await repo.getAllVehicles();
       state = AsyncValue.data(allVehicles);
+      await _refreshOilCycle(toSave);
       return true;
     } catch (e, st) {
       debugPrint('Error in updateVehicle: $e\n$st');
@@ -231,6 +235,9 @@ class VehiclesNotifier extends AsyncNotifier<List<VehicleModel>> {
       final repo = ref.read(vehicleRepositoryProvider);
       final oldVehicles = state.value ?? await repo.getAllVehicles();
       final target = oldVehicles.where((v) => v.id == id).firstOrNull;
+      await ref
+          .read(notificationServiceProvider)
+          .cancelOilNotificationsForVehicle(id);
       if (target?.imagePath != null) {
         await ImagePathHelper.deleteImageIfExists(target!.imagePath);
       }
@@ -248,6 +255,48 @@ class VehiclesNotifier extends AsyncNotifier<List<VehicleModel>> {
     } catch (e, st) {
       debugPrint('Error in deleteVehicle: $e\n$st');
       return false;
+    }
+  }
+
+  Future<void> _refreshOilCycle(VehicleModel vehicle) async {
+    try {
+      final odometerRepo = ref.read(odometerRepositoryProvider);
+      final latest = await odometerRepo.getLatestReading(vehicle.id);
+      final cycle = await odometerRepo.getLastOilChangeInfo(vehicle.id);
+      if (latest == null ||
+          cycle == null ||
+          latest.readingKm < cycle.odometerKm) {
+        return;
+      }
+      final service = ref.read(notificationServiceProvider);
+      await service.scheduleOilTimeReminders(
+        vehicleId: vehicle.id,
+        vehicleName: vehicle.nickname,
+        cycleId: cycle.cycleId,
+        changedAt: cycle.date,
+        changedAtKm: cycle.odometerKm,
+        currentKm: latest.readingKm,
+        intervalKm: vehicle.oilIntervalKm,
+      );
+      await service.evaluateOilTimeLimit(
+        vehicleId: vehicle.id,
+        vehicleName: vehicle.nickname,
+        cycleId: cycle.cycleId,
+        changedAt: cycle.date,
+        currentKm: latest.readingKm,
+        changedAtKm: cycle.odometerKm,
+        intervalKm: vehicle.oilIntervalKm,
+      );
+      await service.evaluateOilMileageMilestones(
+        vehicleId: vehicle.id,
+        vehicleName: vehicle.nickname,
+        cycleId: cycle.cycleId,
+        currentKm: latest.readingKm,
+        changedAtKm: cycle.odometerKm,
+        intervalKm: vehicle.oilIntervalKm,
+      );
+    } catch (_) {
+      // Keep vehicle edits independent from notification availability.
     }
   }
 }

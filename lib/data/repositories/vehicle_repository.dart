@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/constants/database_constants.dart';
+import '../../core/services/backup_metadata_store.dart';
 import '../database/app_database.dart';
 import '../database/database_provider.dart';
 import '../models/odometer_reading_model.dart';
@@ -77,6 +78,7 @@ class VehicleRepository {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     });
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// تحديث بيانات سيارة موجودة
@@ -88,6 +90,7 @@ class VehicleRepository {
       where: '${DatabaseConstants.colVehicleId} = ?',
       whereArgs: [vehicle.id],
     );
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// حذف سيارة وسجلاتها المرتبطة (يتم الحذف المتسلسل بفضل تفعيل PRAGMA foreign_keys = ON)
@@ -98,6 +101,7 @@ class VehicleRepository {
       where: '${DatabaseConstants.colVehicleId} = ?',
       whereArgs: [id],
     );
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// جلب آخر قراءة مسجلة لعداد سيارة معينة

@@ -29,6 +29,9 @@ class AppDatabase {
     _database = db;
   }
 
+  static Future<void> ensureSchemaForTesting(Database db) =>
+      instance._ensureSchemaUpToDate(db);
+
   /// فتح قاعدة بيانات في الذاكرة للاختبارات الآلية
   static Future<Database> openInMemoryForTesting({
     DatabaseFactory? factory,
@@ -190,8 +193,10 @@ class AppDatabase {
         ${DatabaseConstants.colMaintenanceCurrencyCode} TEXT NOT NULL DEFAULT 'SAR',
         ${DatabaseConstants.colMaintenanceWorkshopName} TEXT,
         ${DatabaseConstants.colMaintenanceOilType} TEXT,
+        ${DatabaseConstants.colMaintenanceOilBrand} TEXT,
         ${DatabaseConstants.colMaintenanceNextOilIntervalKm} INTEGER,
         ${DatabaseConstants.colMaintenanceInvoiceImagePath} TEXT,
+        ${DatabaseConstants.colMaintenancePeriodicTypeCode} TEXT,
         ${DatabaseConstants.colMaintenanceNotes} TEXT,
         ${DatabaseConstants.colMaintenanceCreatedAt} TEXT NOT NULL,
         ${DatabaseConstants.colMaintenanceUpdatedAt} TEXT NOT NULL,
@@ -213,6 +218,53 @@ class AppDatabase {
     batch.execute('''
       CREATE INDEX idx_maintenance_category 
       ON ${DatabaseConstants.tableMaintenanceRecords} (${DatabaseConstants.colMaintenanceCategory});
+    ''');
+
+    // 4.1 جدول أعمال الصيانة الفرعية التابعة للزيارة (One-to-Many)
+    batch.execute('''
+      CREATE TABLE ${DatabaseConstants.tableMaintenanceItems} (
+        ${DatabaseConstants.colMaintItemId} TEXT PRIMARY KEY,
+        ${DatabaseConstants.colMaintItemRecordId} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintItemCategory} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintItemTitle} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintItemDescription} TEXT,
+        ${DatabaseConstants.colMaintItemPartsCostMinor} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colMaintItemLaborCostMinor} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colMaintItemTotalCostMinor} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colMaintItemExtraData} TEXT,
+        ${DatabaseConstants.colMaintItemSortOrder} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colMaintItemCreatedAt} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintItemUpdatedAt} TEXT NOT NULL,
+        FOREIGN KEY (${DatabaseConstants.colMaintItemRecordId})
+          REFERENCES ${DatabaseConstants.tableMaintenanceRecords} (${DatabaseConstants.colMaintenanceId})
+          ON DELETE CASCADE
+      );
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_maintenance_items_record_id
+      ON ${DatabaseConstants.tableMaintenanceItems} (${DatabaseConstants.colMaintItemRecordId});
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_maintenance_items_category
+      ON ${DatabaseConstants.tableMaintenanceItems} (${DatabaseConstants.colMaintItemCategory});
+    ''');
+
+    // 4.2 جدول صور الفواتير المرفقة بزيارة الصيانة (One-to-Many)
+    batch.execute('''
+      CREATE TABLE ${DatabaseConstants.tableMaintenanceImages} (
+        ${DatabaseConstants.colMaintImageId} TEXT PRIMARY KEY,
+        ${DatabaseConstants.colMaintImageRecordId} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintImagePath} TEXT NOT NULL,
+        ${DatabaseConstants.colMaintImageSortOrder} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colMaintImageCreatedAt} TEXT NOT NULL,
+        FOREIGN KEY (${DatabaseConstants.colMaintImageRecordId})
+          REFERENCES ${DatabaseConstants.tableMaintenanceRecords} (${DatabaseConstants.colMaintenanceId})
+          ON DELETE CASCADE
+      );
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_maintenance_images_record_id
+      ON ${DatabaseConstants.tableMaintenanceImages} (${DatabaseConstants.colMaintImageRecordId});
     ''');
 
     // 5. جدول الإعدادات العامة للتطبيق (15.5)
@@ -267,6 +319,64 @@ class AppDatabase {
     batch.execute('''
       CREATE INDEX idx_documents_driver_name 
       ON ${DatabaseConstants.tableDocuments} (${DatabaseConstants.colDocumentDriverName});
+    ''');
+
+    // 7. جدول سجل الإشعارات داخل التطبيق (15.7)
+    batch.execute('''
+      CREATE TABLE ${DatabaseConstants.tableAppNotifications} (
+        ${DatabaseConstants.colNotifId} TEXT PRIMARY KEY,
+        ${DatabaseConstants.colNotifDedupKey} TEXT UNIQUE,
+        ${DatabaseConstants.colNotifType} TEXT NOT NULL,
+        ${DatabaseConstants.colNotifTitle} TEXT NOT NULL,
+        ${DatabaseConstants.colNotifBody} TEXT NOT NULL,
+        ${DatabaseConstants.colNotifVehicleId} TEXT,
+        ${DatabaseConstants.colNotifEntityId} TEXT,
+        ${DatabaseConstants.colNotifRoute} TEXT,
+        ${DatabaseConstants.colNotifIsRead} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colNotifCreatedAt} TEXT NOT NULL,
+        ${DatabaseConstants.colNotifAlertLevel} INTEGER,
+        ${DatabaseConstants.colNotifOilCycleId} TEXT,
+        ${DatabaseConstants.colNotifNotificationId} INTEGER,
+        ${DatabaseConstants.colNotifScheduledAt} TEXT,
+        ${DatabaseConstants.colNotifSentAt} TEXT,
+        ${DatabaseConstants.colNotifStatus} TEXT NOT NULL DEFAULT 'sent'
+      );
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_app_notifications_created_at
+      ON ${DatabaseConstants.tableAppNotifications} (${DatabaseConstants.colNotifCreatedAt} DESC);
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_app_notifications_is_read
+      ON ${DatabaseConstants.tableAppNotifications} (${DatabaseConstants.colNotifIsRead});
+    ''');
+
+    // 8. جدول إعدادات الصيانة الدورية لكل سيارة (15.8 - v11)
+    batch.execute('''
+      CREATE TABLE ${DatabaseConstants.tableVehicleMaintenanceConfigs} (
+        ${DatabaseConstants.colVmcId} TEXT PRIMARY KEY,
+        ${DatabaseConstants.colVmcVehicleId} TEXT NOT NULL,
+        ${DatabaseConstants.colVmcTypeCode} TEXT NOT NULL,
+        ${DatabaseConstants.colVmcNameAr} TEXT NOT NULL,
+        ${DatabaseConstants.colVmcDescriptionAr} TEXT,
+        ${DatabaseConstants.colVmcIconKey} TEXT,
+        ${DatabaseConstants.colVmcDueType} TEXT NOT NULL DEFAULT 'mileage',
+        ${DatabaseConstants.colVmcIntervalKm} INTEGER,
+        ${DatabaseConstants.colVmcIntervalMonths} INTEGER,
+        ${DatabaseConstants.colVmcIntervalDays} INTEGER,
+        ${DatabaseConstants.colVmcIsEnabled} INTEGER NOT NULL DEFAULT 1,
+        ${DatabaseConstants.colVmcIsCustom} INTEGER NOT NULL DEFAULT 0,
+        ${DatabaseConstants.colVmcLinkedCategory} TEXT NOT NULL,
+        ${DatabaseConstants.colVmcUpdatedAt} TEXT NOT NULL,
+        UNIQUE(${DatabaseConstants.colVmcVehicleId}, ${DatabaseConstants.colVmcTypeCode}),
+        FOREIGN KEY (${DatabaseConstants.colVmcVehicleId})
+          REFERENCES ${DatabaseConstants.tableVehicles} (${DatabaseConstants.colVehicleId})
+          ON DELETE CASCADE
+      );
+    ''');
+    batch.execute('''
+      CREATE INDEX idx_vmc_vehicle_id
+      ON ${DatabaseConstants.tableVehicleMaintenanceConfigs} (${DatabaseConstants.colVmcVehicleId});
     ''');
 
     await batch.commit(noResult: true);
@@ -335,7 +445,7 @@ class AppDatabase {
       }
     } catch (_) {}
 
-    // 5. فحص وإضافة عمود invoice_image_path في جدول maintenance_records إن لم يكن موجوداً
+    // 5. فحص وإضافة عمود invoice_image_path و oil_brand في جدول maintenance_records إن لم يكونا موجودين
     try {
       final maintCols = await db.rawQuery(
         'PRAGMA table_info(${DatabaseConstants.tableMaintenanceRecords});',
@@ -348,6 +458,182 @@ class AppDatabase {
           'ALTER TABLE ${DatabaseConstants.tableMaintenanceRecords} ADD COLUMN ${DatabaseConstants.colMaintenanceInvoiceImagePath} TEXT;',
         );
       }
+      final hasOilBrand = maintCols.any(
+        (c) => c['name'] == DatabaseConstants.colMaintenanceOilBrand,
+      );
+      if (!hasOilBrand) {
+        await db.execute(
+          'ALTER TABLE ${DatabaseConstants.tableMaintenanceRecords} ADD COLUMN ${DatabaseConstants.colMaintenanceOilBrand} TEXT;',
+        );
+      }
+      final hasPeriodicTypeCode = maintCols.any(
+        (c) => c['name'] == DatabaseConstants.colMaintenancePeriodicTypeCode,
+      );
+      if (!hasPeriodicTypeCode) {
+        await db.execute(
+          'ALTER TABLE ${DatabaseConstants.tableMaintenanceRecords} ADD COLUMN ${DatabaseConstants.colMaintenancePeriodicTypeCode} TEXT;',
+        );
+      }
+    } catch (_) {}
+
+    // 5.1 إنشاء جدول أعمال الصيانة الفرعية (maintenance_items) إذا لم يكن موجوداً (Migration v5 -> v6)
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS ${DatabaseConstants.tableMaintenanceItems} (
+          ${DatabaseConstants.colMaintItemId} TEXT PRIMARY KEY,
+          ${DatabaseConstants.colMaintItemRecordId} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintItemCategory} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintItemTitle} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintItemDescription} TEXT,
+          ${DatabaseConstants.colMaintItemPartsCostMinor} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colMaintItemLaborCostMinor} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colMaintItemTotalCostMinor} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colMaintItemExtraData} TEXT,
+          ${DatabaseConstants.colMaintItemSortOrder} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colMaintItemCreatedAt} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintItemUpdatedAt} TEXT NOT NULL,
+          FOREIGN KEY (${DatabaseConstants.colMaintItemRecordId})
+            REFERENCES ${DatabaseConstants.tableMaintenanceRecords} (${DatabaseConstants.colMaintenanceId})
+            ON DELETE CASCADE
+        );
+      ''');
+    } catch (_) {}
+
+    // 5.2 إنشاء جدول صور الفواتير المتعددة (maintenance_images) إذا لم يكن موجوداً (Migration v6 -> v7)
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS ${DatabaseConstants.tableMaintenanceImages} (
+          ${DatabaseConstants.colMaintImageId} TEXT PRIMARY KEY,
+          ${DatabaseConstants.colMaintImageRecordId} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintImagePath} TEXT NOT NULL,
+          ${DatabaseConstants.colMaintImageSortOrder} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colMaintImageCreatedAt} TEXT NOT NULL,
+          FOREIGN KEY (${DatabaseConstants.colMaintImageRecordId})
+            REFERENCES ${DatabaseConstants.tableMaintenanceRecords} (${DatabaseConstants.colMaintenanceId})
+            ON DELETE CASCADE
+        );
+      ''');
+
+      // ترحيل تلقائي وآمن لأي صور فواتير قديمة محفوظة في عمود invoice_image_path
+      final legacyWithImg = await db.rawQuery('''
+        SELECT r.${DatabaseConstants.colMaintenanceId},
+               r.${DatabaseConstants.colMaintenanceInvoiceImagePath},
+               r.${DatabaseConstants.colMaintenanceCreatedAt}
+        FROM ${DatabaseConstants.tableMaintenanceRecords} r
+        WHERE r.${DatabaseConstants.colMaintenanceInvoiceImagePath} IS NOT NULL
+          AND TRIM(r.${DatabaseConstants.colMaintenanceInvoiceImagePath}) != ''
+          AND NOT EXISTS (
+            SELECT 1 FROM ${DatabaseConstants.tableMaintenanceImages} img
+            WHERE img.${DatabaseConstants.colMaintImageRecordId} = r.${DatabaseConstants.colMaintenanceId}
+          );
+      ''');
+
+      for (final row in legacyWithImg) {
+        final recId = row[DatabaseConstants.colMaintenanceId]?.toString();
+        final imgPath = row[DatabaseConstants.colMaintenanceInvoiceImagePath]
+            ?.toString();
+        final createdAt =
+            row[DatabaseConstants.colMaintenanceCreatedAt]?.toString() ??
+            DateTime.now().toIso8601String();
+        if (recId != null && imgPath != null && imgPath.trim().isNotEmpty) {
+          await db.insert(DatabaseConstants.tableMaintenanceImages, {
+            DatabaseConstants.colMaintImageId: 'img_legacy_$recId',
+            DatabaseConstants.colMaintImageRecordId: recId,
+            DatabaseConstants.colMaintImagePath: imgPath.trim(),
+            DatabaseConstants.colMaintImageSortOrder: 0,
+            DatabaseConstants.colMaintImageCreatedAt: createdAt,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      }
+    } catch (_) {}
+
+    // 5.3 إنشاء جدول سجل الإشعارات داخل التطبيق (app_notifications) إذا لم يكن موجوداً (Migration v7 -> v8)
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS ${DatabaseConstants.tableAppNotifications} (
+          ${DatabaseConstants.colNotifId} TEXT PRIMARY KEY,
+          ${DatabaseConstants.colNotifDedupKey} TEXT UNIQUE,
+          ${DatabaseConstants.colNotifType} TEXT NOT NULL,
+          ${DatabaseConstants.colNotifTitle} TEXT NOT NULL,
+          ${DatabaseConstants.colNotifBody} TEXT NOT NULL,
+          ${DatabaseConstants.colNotifVehicleId} TEXT,
+          ${DatabaseConstants.colNotifEntityId} TEXT,
+          ${DatabaseConstants.colNotifRoute} TEXT,
+          ${DatabaseConstants.colNotifIsRead} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colNotifCreatedAt} TEXT NOT NULL,
+          ${DatabaseConstants.colNotifAlertLevel} INTEGER,
+          ${DatabaseConstants.colNotifOilCycleId} TEXT,
+          ${DatabaseConstants.colNotifNotificationId} INTEGER,
+          ${DatabaseConstants.colNotifScheduledAt} TEXT,
+          ${DatabaseConstants.colNotifSentAt} TEXT
+        );
+      ''');
+    } catch (_) {}
+
+    // Safe v8 -> v9 migration for notification schedule and oil-cycle metadata.
+    try {
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseConstants.tableAppNotifications});',
+      );
+      final names = columns.map((column) => column['name']).toSet();
+      const additions = <String, String>{
+        DatabaseConstants.colNotifAlertLevel: 'INTEGER',
+        DatabaseConstants.colNotifOilCycleId: 'TEXT',
+        DatabaseConstants.colNotifNotificationId: 'INTEGER',
+        DatabaseConstants.colNotifScheduledAt: 'TEXT',
+        DatabaseConstants.colNotifSentAt: 'TEXT',
+        DatabaseConstants.colNotifStatus: "TEXT NOT NULL DEFAULT 'sent'",
+      };
+      for (final entry in additions.entries) {
+        if (!names.contains(entry.key)) {
+          await db.execute(
+            'ALTER TABLE ${DatabaseConstants.tableAppNotifications} '
+            'ADD COLUMN ${entry.key} ${entry.value};',
+          );
+        }
+      }
+      await db.execute('''
+        UPDATE ${DatabaseConstants.tableAppNotifications}
+        SET ${DatabaseConstants.colNotifStatus} = CASE
+          WHEN ${DatabaseConstants.colNotifSentAt} IS NOT NULL THEN 'sent'
+          WHEN ${DatabaseConstants.colNotifScheduledAt} IS NOT NULL THEN 'scheduled'
+          ELSE 'sent'
+        END
+        WHERE ${DatabaseConstants.colNotifStatus} IS NULL
+           OR ${DatabaseConstants.colNotifStatus} = 'sent';
+      ''');
+    } catch (_) {}
+
+    // 5.4 إنشاء جدول إعدادات الصيانة الدورية لكل سيارة (Migration v10 -> v11)
+    try {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS ${DatabaseConstants.tableVehicleMaintenanceConfigs} (
+          ${DatabaseConstants.colVmcId} TEXT PRIMARY KEY,
+          ${DatabaseConstants.colVmcVehicleId} TEXT NOT NULL,
+          ${DatabaseConstants.colVmcTypeCode} TEXT NOT NULL,
+          ${DatabaseConstants.colVmcNameAr} TEXT NOT NULL,
+          ${DatabaseConstants.colVmcDescriptionAr} TEXT,
+          ${DatabaseConstants.colVmcIconKey} TEXT,
+          ${DatabaseConstants.colVmcDueType} TEXT NOT NULL DEFAULT 'mileage',
+          ${DatabaseConstants.colVmcIntervalKm} INTEGER,
+          ${DatabaseConstants.colVmcIntervalMonths} INTEGER,
+          ${DatabaseConstants.colVmcIntervalDays} INTEGER,
+          ${DatabaseConstants.colVmcIsEnabled} INTEGER NOT NULL DEFAULT 1,
+          ${DatabaseConstants.colVmcIsCustom} INTEGER NOT NULL DEFAULT 0,
+          ${DatabaseConstants.colVmcLinkedCategory} TEXT NOT NULL,
+          ${DatabaseConstants.colVmcUpdatedAt} TEXT NOT NULL,
+          UNIQUE(${DatabaseConstants.colVmcVehicleId}, ${DatabaseConstants.colVmcTypeCode}),
+          FOREIGN KEY (${DatabaseConstants.colVmcVehicleId})
+            REFERENCES ${DatabaseConstants.tableVehicles} (${DatabaseConstants.colVehicleId})
+            ON DELETE CASCADE
+        );
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_vmc_vehicle_id
+        ON ${DatabaseConstants.tableVehicleMaintenanceConfigs} (
+          ${DatabaseConstants.colVmcVehicleId}
+        );
+      ''');
     } catch (_) {}
 
     // 6. إنشاء الفهارس القياسية لتحسين الأداء وسرعة الاستعلامات (Index Optimization)
@@ -384,6 +670,36 @@ class AppDatabase {
           ${DatabaseConstants.colDocumentDriverName}
         );
       ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_maintenance_items_record_id
+        ON ${DatabaseConstants.tableMaintenanceItems} (
+          ${DatabaseConstants.colMaintItemRecordId}
+        );
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_maintenance_items_category
+        ON ${DatabaseConstants.tableMaintenanceItems} (
+          ${DatabaseConstants.colMaintItemCategory}
+        );
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_maintenance_images_record_id
+        ON ${DatabaseConstants.tableMaintenanceImages} (
+          ${DatabaseConstants.colMaintImageRecordId}
+        );
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_app_notifications_created_at
+        ON ${DatabaseConstants.tableAppNotifications} (
+          ${DatabaseConstants.colNotifCreatedAt} DESC
+        );
+      ''');
+      await db.execute('''
+        CREATE INDEX IF NOT EXISTS idx_app_notifications_is_read
+        ON ${DatabaseConstants.tableAppNotifications} (
+          ${DatabaseConstants.colNotifIsRead}
+        );
+      ''');
     } catch (_) {}
   }
 
@@ -391,6 +707,10 @@ class AppDatabase {
   Future<void> clearAllData() async {
     final db = await database;
     await db.transaction((txn) async {
+      await txn.delete(DatabaseConstants.tableAppNotifications);
+      await txn.delete(DatabaseConstants.tableVehicleMaintenanceConfigs);
+      await txn.delete(DatabaseConstants.tableMaintenanceImages);
+      await txn.delete(DatabaseConstants.tableMaintenanceItems);
       await txn.delete(DatabaseConstants.tableMaintenanceRecords);
       await txn.delete(DatabaseConstants.tableOdometerReadings);
       await txn.delete(DatabaseConstants.tableDocuments);

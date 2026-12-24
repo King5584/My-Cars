@@ -6,13 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/currency_constants.dart';
+import '../../../../core/services/feature_discovery_badges.dart';
 import '../../../../core/services/notification_service.dart';
 import '../../../../core/utils/image_path_helper.dart';
-import '../../../../data/repositories/backup_repository.dart';
+import '../../../../shared/widgets/app_blue_app_bar.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../controllers/currency_controller.dart';
 import '../../../dashboard/presentation/controllers/bottom_nav_controller.dart';
 import '../../../onboarding/presentation/controllers/user_controller.dart';
 import '../../../vehicles/presentation/controllers/vehicle_controller.dart';
+import '../../../notifications/presentation/controllers/notifications_controller.dart';
 
 /// شاشة المزيد والإعدادات بتصميم احترافي (Premium Design)
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -22,53 +25,53 @@ class SettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  bool _isCreatingBackup = false;
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
+  bool _systemNotificationsEnabled = true;
 
-  /// تنفيذ النسخ الاحتياطي اليدوي الفوري وحفظه في مجلد المستندات
-  Future<void> _handleManualBackup(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    setState(() => _isCreatingBackup = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final file = await ref
-          .read(backupRepositoryProvider)
-          .createBackup(isManual: true);
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshSystemNotificationStatus();
+  }
 
-      if (!mounted) return;
-      if (file != null) {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم إنشاء وحفظ النسخة الاحتياطية بنجاح في مجلد المستندات:\n${file.path}',
-            ),
-            backgroundColor: AppColors.statusGood,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      } else {
-        messenger.showSnackBar(
-          const SnackBar(
-            content: Text('تعذر إنشاء النسخة الاحتياطية، يرجى المحاولة لاحقاً'),
-            backgroundColor: AppColors.statusDanger,
-          ),
-        );
-      }
-    } catch (e) {
-      if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('حدث خطأ أثناء النسخ الاحتياطي: $e'),
-          backgroundColor: AppColors.statusDanger,
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _isCreatingBackup = false);
-      }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshSystemNotificationStatus(fromResume: true);
     }
+  }
+
+  Future<void> _refreshSystemNotificationStatus({
+    bool fromResume = false,
+  }) async {
+    try {
+      final enabled = await ref
+          .read(notificationServiceProvider)
+          .areSystemNotificationsEnabled();
+      if (!mounted) return;
+      final becameEnabled =
+          fromResume && !_systemNotificationsEnabled && enabled;
+      if (enabled != _systemNotificationsEnabled) {
+        setState(() => _systemNotificationsEnabled = enabled);
+      }
+      if (becameEnabled) {
+        final masterEnabled =
+            ref.read(notificationsEnabledProvider).value ?? true;
+        if (masterEnabled) {
+          await ref
+              .read(notificationPreferencesProvider.notifier)
+              .refreshEnabledOilReminders();
+        }
+      }
+    } catch (_) {}
   }
 
   @override
@@ -92,56 +95,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       },
       child: Scaffold(
         backgroundColor: AppColors.scaffoldBackground,
-        appBar: AppBar(
-          title: const Text(
-            'الإعدادات',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-          ),
-          backgroundColor: const Color.fromARGB(
-            255,
-            173,
-            173,
-            173,
-          ), // لون كحلي فخم للـ AppBar
-          foregroundColor: Colors.white,
-          elevation: 0,
-          centerTitle: true,
-        ),
+        appBar: const AppBlueAppBar(title: 'الإعدادات'),
         body: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1. بطاقة الملف الشخصي (Profile Card)
-            _buildSectionTitle('الحساب الشخصي'),
-            const SizedBox(height: 10),
-            _buildProfileCard(
-              context,
-              userName,
-              profileImagePath,
-              activeVehicle,
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. بطاقة الملف الشخصي (Profile Card)
+              _buildSectionTitle('الحساب الشخصي'),
+              const SizedBox(height: 10),
+              _buildProfileCard(
+                context,
+                userName,
+                profileImagePath,
+                activeVehicle,
+              ),
 
-            const SizedBox(height: 28),
+              const SizedBox(height: 28),
 
-            // 2. قائمة الخيارات العامة (General Settings)
-            _buildSectionTitle('الإعدادات العامة'),
-            const SizedBox(height: 10),
-            _buildOptionsGroup(context, ref),
+              // 2. قائمة الخيارات العامة (General Settings)
+              _buildSectionTitle('الإعدادات العامة'),
+              const SizedBox(height: 10),
+              _buildOptionsGroup(context, ref),
 
-            const SizedBox(height: 32),
+              const SizedBox(height: 28),
 
-            // 3. بطاقة عن التطبيق والمطور (About & Developer - Premium Card)
-            _buildSectionTitle('عن النظام'),
-            const SizedBox(height: 10),
-            _buildAboutDeveloperCard(),
+              // 2.1 إعدادات التنبيهات والإشعارات
+              _buildSectionTitle('إعدادات التنبيهات والإشعارات'),
+              const SizedBox(height: 10),
+              _buildNotificationSettingsGroup(context, ref),
 
-            const SizedBox(height: 30),
-          ],
+              const SizedBox(height: 32),
+
+              // 3. بطاقة عن التطبيق والمطور (About & Developer - Premium Card)
+              _buildSectionTitle('عن النظام'),
+              const SizedBox(height: 10),
+              _buildAboutDeveloperCard(),
+
+              const SizedBox(height: 30),
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
@@ -196,7 +192,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 child: ClipOval(
                   child: () {
-                    final resolved = ImagePathHelper.resolveSync(profileImagePath);
+                    final resolved = ImagePathHelper.resolveSync(
+                      profileImagePath,
+                    );
                     if (resolved != null && File(resolved).existsSync()) {
                       return Image.file(
                         File(resolved),
@@ -278,12 +276,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// مجموعة خيارات الإعدادات
   Widget _buildOptionsGroup(BuildContext context, WidgetRef ref) {
-    final currentCurrency = ref.watch(appCurrencyProvider).maybeWhen(
-      data: (c) => c,
-      orElse: () => AppCurrency.sar,
-    );
-    final isNotifEnabled = ref.watch(notificationsEnabledProvider).value ?? true;
-
+    final currentCurrency = ref
+        .watch(appCurrencyProvider)
+        .maybeWhen(data: (c) => c, orElse: () => AppCurrency.sar);
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -300,36 +295,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       child: Column(
         children: [
           _buildSettingTile(
-            icon: Icons.notifications_active_rounded,
-            iconColor: const Color(0xFFEF4444),
-            iconBg: const Color(0xFFFEE2E2),
-            title: 'تنبيهات الصيانة والوثائق',
-            subtitle: isNotifEnabled
-                ? 'مفعلة (تنبيهات انتهاء الوثائق ومواعيد الزيت)'
-                : 'معطلة (لن تتلقى أي إشعارات تذكيرية)',
-            trailing: Switch.adaptive(
-              value: isNotifEnabled,
-              activeTrackColor: AppColors.primary,
-              onChanged: (val) {
-                ref.read(notificationsEnabledProvider.notifier).toggle(val);
-              },
-            ),
-            onTap: () {
-              ref.read(notificationsEnabledProvider.notifier).toggle(!isNotifEnabled);
-            },
-          ),
-          const Divider(
-            height: 1,
-            indent: 60,
-            endIndent: 16,
-            color: AppColors.borderLight,
-          ),
-          _buildSettingTile(
             icon: Icons.currency_exchange_rounded,
             iconColor: const Color(0xFFF59E0B),
             iconBg: const Color(0xFFFEF3C7),
             title: 'تغيير عملة التطبيق',
-            subtitle: 'العملة الحالية: ${currentCurrency.nameAr} (${currentCurrency.symbol})',
+            subtitle:
+                'العملة الحالية: ${currentCurrency.nameAr} (${currentCurrency.symbol})',
             trailing: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
@@ -354,39 +325,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             endIndent: 16,
             color: AppColors.borderLight,
           ),
-          _buildSettingTile(
-            icon: Icons.cloud_sync_rounded,
-            iconColor: const Color(0xFF3B82F6),
-            iconBg: const Color(0xFFEFF6FF),
-            title: 'النسخ الاحتياطي واستعادة البيانات',
-            subtitle: 'تصدير أو استيراد ملف قاعدة البيانات',
-            onTap: () => Navigator.pushNamed(context, AppRouter.backup),
-          ),
-          const Divider(
-            height: 1,
-            indent: 60,
-            endIndent: 16,
-            color: AppColors.borderLight,
-          ),
-          _buildSettingTile(
-            icon: Icons.backup_rounded,
-            iconColor: const Color(0xFF0D9488),
-            iconBg: const Color(0xFFCCFBF1),
-            title: 'إنشاء نسخة احتياطية الآن',
-            subtitle: 'حفظ نسخة يدوية فورية في مجلد المستندات (Documents)',
-            trailing: _isCreatingBackup
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Color(0xFF0D9488),
-                    ),
-                  )
-                : null,
-            onTap: _isCreatingBackup
-                ? () {}
-                : () => _handleManualBackup(context, ref),
+          FeatureNewHighlight(
+            active: ref
+                .watch(featureBadgesProvider)
+                .containsKey(FeatureBadgeKey.settingsBackupTile),
+            borderRadius: BorderRadius.circular(14),
+            badgeOutsideTop: false,
+            child: _buildSettingTile(
+              icon: Icons.cloud_sync_rounded,
+              iconColor: const Color(0xFF3B82F6),
+              iconBg: const Color(0xFFEFF6FF),
+              title: 'النسخ الاحتياطي واستعادة البيانات',
+              subtitle: 'تصدير أو استيراد ملف قاعدة البيانات',
+              onTap: () {
+                ref
+                    .read(featureBadgesProvider.notifier)
+                    .dismiss(FeatureBadgeKey.settingsBackupTile);
+                Navigator.pushNamed(context, AppRouter.backup);
+              },
+            ),
           ),
           const Divider(
             height: 1,
@@ -414,9 +371,94 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             iconBg: const Color(0xFFECFDF5),
             title: 'إدارة السيارات',
             subtitle: 'عرض وإضافة وتعديل بيانات السيارات',
-            onTap: () =>
-                ref.read(bottomNavIndexProvider.notifier).setIndex(0),
+            onTap: () => ref.read(bottomNavIndexProvider.notifier).setIndex(0),
           ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleMasterNotificationToggle(
+    BuildContext context,
+    WidgetRef ref,
+    bool targetValue,
+  ) async {
+    final allowed = await ref
+        .read(notificationPreferencesProvider.notifier)
+        .setMasterEnabled(targetValue);
+    final systemEnabled = await ref
+        .read(notificationServiceProvider)
+        .areSystemNotificationsEnabled();
+    if (!mounted) return;
+    setState(() => _systemNotificationsEnabled = systemEnabled);
+
+    if (!context.mounted) return;
+    if (targetValue) {
+      if (allowed && systemEnabled) {
+        AppTopFeedback.showSuccess(context, 'تم تفعيل الإشعارات بنجاح');
+      } else {
+        AppTopFeedback.showWarning(
+          context,
+          'يرجى السماح بالإشعارات من إعدادات الهاتف لتصلك التنبيهات',
+        );
+      }
+    } else {
+      AppTopFeedback.showInfo(context, 'تم إيقاف إشعارات التطبيق');
+    }
+  }
+
+  /// مجموعة إعدادات التنبيهات والإشعارات المفصلة
+  Widget _buildNotificationSettingsGroup(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(notificationsEnabledProvider).value ?? true;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.borderLight),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.shadow.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          _buildSettingTile(
+            icon: Icons.notifications_active_rounded,
+            iconColor: AppColors.primary,
+            iconBg: AppColors.primaryLight,
+            title: 'الإشعارات والتنبيهات',
+            subtitle: 'تفعيل أو إيقاف جميع إشعارات التطبيق',
+            trailing: Switch.adaptive(
+              value: enabled,
+              activeTrackColor: AppColors.primary,
+              onChanged: (value) =>
+                  _handleMasterNotificationToggle(context, ref, value),
+            ),
+            onTap: () =>
+                _handleMasterNotificationToggle(context, ref, !enabled),
+          ),
+          if (Platform.isAndroid && !_systemNotificationsEnabled) ...[
+            const Divider(
+              height: 1,
+              indent: 60,
+              endIndent: 16,
+              color: AppColors.borderLight,
+            ),
+            _buildSettingTile(
+              icon: Icons.settings_applications_rounded,
+              iconColor: const Color(0xFFD97706),
+              iconBg: const Color(0xFFFEF3C7),
+              title: 'تفعيل الإشعارات من إعدادات الهاتف',
+              subtitle: 'صلاحية الإشعارات معطلة حالياً على مستوى النظام',
+              onTap: () => ref
+                  .read(notificationServiceProvider)
+                  .openNotificationSettings(),
+            ),
+          ],
         ],
       ),
     );
@@ -498,7 +540,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: isSelected ? AppColors.primary : Colors.transparent,
+                        color: isSelected
+                            ? AppColors.primary
+                            : Colors.transparent,
                         width: 1.5,
                       ),
                     ),
@@ -511,7 +555,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         height: 42,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: isSelected ? AppColors.primary : const Color(0xFFF1F5F9),
+                          color: isSelected
+                              ? AppColors.primary
+                              : const Color(0xFFF1F5F9),
                           shape: BoxShape.circle,
                         ),
                         child: Text(
@@ -519,7 +565,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? Colors.white : AppColors.textPrimary,
+                            color: isSelected
+                                ? Colors.white
+                                : AppColors.textPrimary,
                           ),
                         ),
                       ),
@@ -527,8 +575,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         currency.nameAr,
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.w600,
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.textPrimary,
                         ),
                       ),
                       subtitle: Text(
@@ -550,14 +602,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             .read(appCurrencyProvider.notifier)
                             .setCurrency(currency);
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'تم تغيير العملة إلى ${currency.displayName} بنجاح',
-                              ),
-                              backgroundColor: AppColors.statusGood,
-                              duration: const Duration(seconds: 2),
-                            ),
+                          AppTopFeedback.showSuccess(
+                            context,
+                            'تم تغيير العملة إلى ${currency.displayName} بنجاح',
                           );
                         }
                       },
@@ -652,7 +699,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerRight,
                             child: Text(
-                              'الإصدار 1.0.0',
+                              'الإصدار 1.0.2',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: Color(0xFF94A3B8), // Slate 400
@@ -684,7 +731,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         'قاعدة بيانات محلية آمنة 100%  ',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: Color(0xFFE2E8F0), fontSize: 13),
+                        style: TextStyle(
+                          color: Color(0xFFE2E8F0),
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ],
@@ -712,38 +762,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         color: Color(0xFFF59E0B),
                         size: 25,
                       ), // أيقونة كود برتقالية
-                       const SizedBox(width: 12),
-                       Expanded(
-                         child: Column(
-                           crossAxisAlignment: CrossAxisAlignment.start,
-                           children: const [
-                             FittedBox(
-                               fit: BoxFit.scaleDown,
-                               alignment: Alignment.centerRight,
-                               child: Text(
-                                 'تطوير وهندسة برمجية',
-                                 style: TextStyle(
-                                   color: Color(0xFF94A3B8),
-                                   fontSize: 15,
-                                 ),
-                               ),
-                             ),
-                             SizedBox(height: 2),
-                             FittedBox(
-                               fit: BoxFit.scaleDown,
-                               alignment: Alignment.centerRight,
-                               child: Text(
-                                 'م : سعيد جميل -أبو جود',
-                                 style: TextStyle(
-                                   color: Colors.white,
-                                   fontSize: 15,
-                                   fontWeight: FontWeight.bold,
-                                 ),
-                               ),
-                             ),
-                           ],
-                         ),
-                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: const [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                'تطوير وهندسة برمجية',
+                                style: TextStyle(
+                                  color: Color(0xFF94A3B8),
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                ' - king saeed',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -805,10 +855,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ),
-              if (trailing != null) ...[
-                trailing,
-                const SizedBox(width: 8),
-              ],
+              if (trailing != null) ...[trailing, const SizedBox(width: 8)],
               const Icon(
                 Icons.arrow_forward_ios_rounded,
                 size: 16,

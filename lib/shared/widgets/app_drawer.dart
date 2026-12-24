@@ -32,11 +32,14 @@ class AppDrawer extends ConsumerWidget {
     // استرجاع بيانات المستخدم النشط
     final userProfileAsync = ref.watch(userProfileNotifierProvider);
     final userProfile = userProfileAsync.value;
-    final String userName = customUserName ?? (userProfile?.displayName ?? 'المستخدم');
-    final String? profileImagePath = customProfileImagePath ?? userProfile?.profileImagePath;
+    final String userName =
+        customUserName ?? (userProfile?.displayName ?? 'المستخدم');
+    final String? profileImagePath =
+        customProfileImagePath ?? userProfile?.profileImagePath;
 
     // استرجاع السيارة النشطة
-    final activeVehicle = customActiveVehicle ?? ref.watch(activeVehicleProvider);
+    final activeVehicle =
+        customActiveVehicle ?? ref.watch(activeVehicleProvider);
 
     return Drawer(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -109,7 +112,8 @@ class AppDrawer extends ConsumerWidget {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFF38BDF8).withValues(alpha: 0.35),
+                            color: const Color(0xFF38BDF8)
+                                .withValues(alpha: 0.35),
                             blurRadius: 12,
                             spreadRadius: 1,
                           ),
@@ -117,7 +121,9 @@ class AppDrawer extends ConsumerWidget {
                       ),
                       child: ClipOval(
                         child: () {
-                          final resolved = ImagePathHelper.resolveSync(profileImagePath);
+                          final resolved = ImagePathHelper.resolveSync(
+                            profileImagePath,
+                          );
                           if (resolved != null && File(resolved).existsSync()) {
                             return Image.file(
                               File(resolved),
@@ -314,38 +320,46 @@ class AppDrawer extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: const [
-                        Icon(
-                          Icons.code_rounded,
-                          color: Color(0xFFF59E0B),
-                          size: 18,
-                        ),
-                        SizedBox(width: 5),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'تطوير وهندسة برمجية',
-                              style: TextStyle(
-                                color: Color(0xFF94A3B8),
-                                fontSize: 12,
-                              ),
+                    Expanded(
+                      child: Row(
+                        children: const [
+                          Icon(
+                            Icons.code_rounded,
+                            color: Color(0xFFF59E0B),
+                            size: 18,
+                          ),
+                          SizedBox(width: 5),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'تطوير وهندسة برمجية',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Color(0xFF94A3B8),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  ' - king saeed',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
                             ),
-                            SizedBox(height: 2),
-                            Text(
-                              'م : سعيد جميل -أبو جود',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -356,7 +370,7 @@ class AppDrawer extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Text(
-                        'الإصدار 1.0.0',
+                        'الإصدار 1.0.2',
                         style: TextStyle(
                           color: Color(0xFF38BDF8),
                           fontSize: 11,

@@ -9,6 +9,8 @@ import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/image_path_helper.dart';
 import '../../../../data/models/vehicle_model.dart';
 import '../../../../domain/services/oil_tracking_service.dart';
+import '../../../../shared/widgets/app_blue_app_bar.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../odometer/presentation/controllers/odometer_controller.dart';
 import '../controllers/vehicle_controller.dart';
 
@@ -43,7 +45,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
   }
 
   void _showDeleteConfirmation() {
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
 
     showDialog(
@@ -76,14 +77,12 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                   .read(vehiclesNotifierProvider.notifier)
                   .deleteVehicle(_currentVehicle.id);
 
+              if (!mounted) return;
               if (success) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('تم حذف السيارة بنجاح'),
-                    backgroundColor: AppColors.textPrimary,
-                  ),
-                );
+                AppTopFeedback.showSuccess(context, 'تم حذف السيارة بنجاح');
                 navigator.pop();
+              } else {
+                AppTopFeedback.showError(context, 'تعذر حذف السيارة');
               }
             },
             style: ElevatedButton.styleFrom(
@@ -95,6 +94,13 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
           ),
         ],
       ),
+    );
+  }
+
+  String _formatKm(int km) {
+    return km.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
     );
   }
 
@@ -113,22 +119,39 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
       vehicleLatestOdometerProvider(_currentVehicle.id),
     );
     final odometerStr = latestOdoAsync.maybeWhen(
-      data: (odo) => odo != null ? '$odo كم' : '48,750 كم',
-      orElse: () => '48,750 كم',
+      data: (odo) => odo != null ? '${_formatKm(odo)} كم' : 'غير مسجل',
+      orElse: () => '...',
     );
+
+    final readingsAsync = ref.watch(
+      vehicleOdometerReadingsProvider(_currentVehicle.id),
+    );
+    final initialOdoStr = readingsAsync.maybeWhen(
+      data: (readings) {
+        if (readings.isEmpty) return 'غير مسجل';
+        final earliest = readings.reduce((a, b) {
+          final cmp = a.readingDate.compareTo(b.readingDate);
+          if (cmp != 0) return cmp <= 0 ? a : b;
+          return a.readingKm <= b.readingKm ? a : b;
+        });
+        return '${_formatKm(earliest.readingKm)} كم';
+      },
+      orElse: () => '...',
+    );
+
     final oilTrackingAsync = ref.watch(
       vehicleOilTrackingProvider(_currentVehicle.id),
     );
 
     return Scaffold(
       backgroundColor: AppColors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text('تفاصيل السيارة'),
+      appBar: AppBlueAppBar(
+        title: 'تفاصيل السيارة',
         actions: [
           IconButton(
             icon: const Icon(
               Icons.delete_outline_rounded,
-              color: AppColors.statusDanger,
+              color: Color(0xFFFCA5A5),
             ),
             tooltip: 'حذف السيارة',
             onPressed: _showDeleteConfirmation,
@@ -185,7 +208,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                         style: const TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                     ],
@@ -238,7 +260,7 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                 controller: _tabController,
                 children: [
                   // 1. تبويب: معلومات عامة
-                  _buildGeneralInfoTab(),
+                  _buildGeneralInfoTab(initialOdoStr),
 
                   // 2. تبويب: العداد والزيت
                   _buildOdometerAndOilTab(odometerStr, oilTrackingAsync),
@@ -255,7 +277,7 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               // زر تعديل البيانات
-              ElevatedButton.icon(
+              ElevatedButton(
                 onPressed: () {
                   Navigator.pushNamed(
                     context,
@@ -263,19 +285,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                     arguments: _currentVehicle,
                   );
                 },
-                icon: const Icon(
-                  Icons.edit_note_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                label: const Text(
-                  'تعديل البيانات',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   shape: RoundedRectangleBorder(
@@ -283,12 +292,20 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                   ),
                   minimumSize: const Size.fromHeight(54),
                 ),
+                child: const Text(
+                  'تعديل البيانات',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
               ),
 
               const SizedBox(height: 10),
 
               // زر تم للانتقال للشاشة الرئيسية
-              ElevatedButton.icon(
+              ElevatedButton(
                 onPressed: () {
                   ref
                       .read(activeVehicleIdProvider.notifier)
@@ -299,25 +316,20 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                     (route) => false,
                   );
                 },
-                icon: const Icon(
-                  Icons.check_circle_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                label: const Text(
-                  'تم',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                   minimumSize: const Size.fromHeight(54),
+                ),
+                child: const Text(
+                  'تم',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
                 ),
               ),
             ],
@@ -328,14 +340,14 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
   }
 
   /// محتوى تبويب المعلومات العامة
-  Widget _buildGeneralInfoTab() {
+  Widget _buildGeneralInfoTab(String initialOdoStr) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color: Colors.white,
+        color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
@@ -360,6 +372,12 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                 icon: Icons.model_training_rounded,
                 label: 'الطراز',
                 value: _currentVehicle.model ?? 'غير محدد',
+              ),
+              const Divider(height: 1, color: AppColors.borderLight),
+              _buildInfoRow(
+                icon: Icons.speed_rounded,
+                label: 'ممشى السيارة الأول',
+                value: initialOdoStr,
               ),
               const Divider(height: 1, color: AppColors.borderLight),
               _buildInfoRow(
@@ -406,7 +424,7 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+        color: Colors.white,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.border),
             ),
@@ -442,7 +460,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                     ],
@@ -473,7 +490,7 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
+        color: Colors.white,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: AppColors.border),
             ),
@@ -512,7 +529,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                     ],
@@ -534,7 +550,7 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: Colors.white,
+        color: Colors.white,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppColors.border),
           ),
@@ -587,7 +603,6 @@ class _VehicleDetailsScreenState extends ConsumerState<VehicleDetailsScreen>
             style: const TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
-              color: AppColors.textPrimary,
             ),
           ),
         ],

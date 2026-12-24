@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/manufacturer_constants.dart';
+import '../../../../core/services/feature_discovery_badges.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../data/models/maintenance_record_model.dart';
 import '../../../../data/models/vehicle_model.dart';
@@ -14,23 +15,73 @@ import '../../../vehicles/presentation/controllers/vehicle_controller.dart';
 import 'package:my_cars/features/settings/presentation/controllers/currency_controller.dart';
 
 import '../../../../shared/widgets/app_drawer.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../../shared/widgets/custom_curved_header.dart';
 import '../controllers/maintenance_controller.dart';
+import '../controllers/periodic_maintenance_controller.dart';
+import '../../domain/models/periodic_maintenance_models.dart';
+import '../widgets/periodic_maintenance_card.dart';
+import '../widgets/periodic_maintenance_settings_sheet.dart';
 import 'maintenance_details_screen.dart';
 
 /// شاشة سجل الصيانة (SCR-08)
 /// مطابقة للشاشة الثامنة في المعرض الهندسي مع التبويبات وإجمالي التكاليف
 class MaintenanceListScreen extends ConsumerStatefulWidget {
   final VehicleModel? vehicle;
+  final int? initialTabIndex;
 
-  const MaintenanceListScreen({super.key, this.vehicle});
+  const MaintenanceListScreen({
+    super.key,
+    this.vehicle,
+    this.initialTabIndex,
+  });
 
   @override
   ConsumerState<MaintenanceListScreen> createState() =>
       _MaintenanceListScreenState();
 }
 
-class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
+class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  bool _showAllUpcomingPeriodic = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final int rawTab =
+        widget.initialTabIndex ?? ref.read(maintenanceTabIndexProvider);
+    final startTab = rawTab.clamp(0, 1);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: startTab,
+    );
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+    if (_tabController.index == 0) {
+      ref
+          .read(featureBadgesProvider.notifier)
+          .dismiss(FeatureBadgeKey.maintenanceHistoryTab);
+    }
+    if (_tabController.indexIsChanging) return;
+    final currentProviderTab = ref.read(maintenanceTabIndexProvider);
+    if (currentProviderTab != _tabController.index) {
+      ref.read(maintenanceTabIndexProvider.notifier).setTab(_tabController.index);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
 
   /// حذف سجل صيانة مع التأكيد
   void _confirmDelete(BuildContext context, MaintenanceRecordModel record) {
@@ -60,17 +111,20 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(dialogCtx);
-              final messenger = ScaffoldMessenger.of(context);
               final success = await ref
                   .read(maintenanceActionsProvider)
                   .deleteRecord(record.id, record.vehicleId);
 
+              if (!context.mounted) return;
               if (success) {
-                messenger.showSnackBar(
-                  const SnackBar(
-                    content: Text('تم حذف سجل الصيانة بنجاح'),
-                    backgroundColor: AppColors.textPrimary,
-                  ),
+                AppTopFeedback.showSuccess(
+                  context,
+                  'تم حذف سجل الصيانة بنجاح',
+                );
+              } else {
+                AppTopFeedback.showError(
+                  context,
+                  'تعذر حذف سجل الصيانة',
                 );
               }
             },
@@ -139,7 +193,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                                     style: const TextStyle(
                                       fontSize: 17,
                                       fontWeight: FontWeight.bold,
-                                      color: AppColors.textPrimary,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -190,12 +243,73 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                       record.oilType!,
                       Icons.opacity_rounded,
                     ),
+                  if (record.oilBrand != null && record.oilBrand!.isNotEmpty)
+                    _buildDetailItem(
+                      'ماركة الزيت',
+                      record.oilBrand!,
+                      Icons.branding_watermark_outlined,
+                    ),
                   if (record.nextOilIntervalKm != null)
                     _buildDetailItem(
                       'فترة الزيت المحددة',
                       '${record.nextOilIntervalKm} كم',
                       Icons.timer_outlined,
                     ),
+                  if (record.hasAdditionalItems) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.borderLight),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'الأعمال الإضافية (${record.additionalItemsCount})',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ...record.items.map(
+                            (sub) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '• ${sub.title}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(sub.totalCostMinor / 100.0).toStringAsFixed(0)} ${ref.read(currencySymbolProvider)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   if (record.partsCostMinor > 0)
                     _buildDetailItem(
                       'تكلفة قطع الغيار',
@@ -221,8 +335,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                       Icons.notes_rounded,
                     ),
 
-                  if (record.invoiceImagePath != null &&
-                      record.invoiceImagePath!.isNotEmpty) ...[
+                  if (record.hasInvoiceImages) ...[
                     const SizedBox(height: 14),
                     Container(
                       width: double.infinity,
@@ -237,20 +350,21 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Row(
+                          Row(
                             children: [
-                              Icon(
+                              const Icon(
                                 Icons.receipt_long_rounded,
                                 color: AppColors.primary,
                                 size: 20,
                               ),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 8),
                               Text(
-                                'فاتورة صيانة مرفقة',
-                                style: TextStyle(
+                                record.allInvoiceImagePaths.length == 1
+                                    ? 'فاتورة صيانة مرفقة'
+                                    : 'فواتير صيانة مرفقة (${record.allInvoiceImagePaths.length})',
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
-                                  color: AppColors.textPrimary,
                                 ),
                               ),
                             ],
@@ -260,9 +374,9 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                             width: double.infinity,
                             child: ElevatedButton.icon(
                               onPressed: () {
-                                showInvoiceZoomViewer(
+                                showInvoiceGalleryViewer(
                                   context,
-                                  record.invoiceImagePath!,
+                                  record.allInvoiceImagePaths,
                                 );
                               },
                               icon: const Icon(
@@ -270,9 +384,11 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                                 size: 16,
                                 color: Colors.white,
                               ),
-                              label: const Text(
-                                'عرض صورة الفاتورة',
-                                style: TextStyle(
+                              label: Text(
+                                record.allInvoiceImagePaths.length == 1
+                                    ? 'عرض صورة الفاتورة'
+                                    : 'عرض الفواتير (${record.allInvoiceImagePaths.length})',
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                   color: Colors.white,
@@ -438,6 +554,12 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(maintenanceTabIndexProvider, (previous, next) {
+      if (_tabController.index != next) {
+        _tabController.animateTo(next);
+      }
+    });
+
     final activeVehicle = widget.vehicle ?? ref.watch(activeVehicleProvider);
 
     if (activeVehicle == null) {
@@ -469,9 +591,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
           (route) => false,
         );
       },
-      child: DefaultTabController(
-        length: 2,
-        child: Scaffold(
+      child: Scaffold(
         backgroundColor: AppColors.scaffoldBackground,
         drawer: const AppDrawer(),
         body: Column(
@@ -487,6 +607,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                 ),
                 padding: const EdgeInsets.all(4),
                 child: TabBar(
+                  controller: _tabController,
                   indicator: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),
@@ -510,9 +631,25 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
-                  tabs: const [
-                    Tab(text: 'سجل الصيانة'),
-                    Tab(text: 'الصيانة القادمة'),
+                  tabs: [
+                    Tab(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('سجل الصيانة'),
+                          if (ref
+                              .watch(featureBadgesProvider)
+                              .containsKey(
+                                FeatureBadgeKey.maintenanceHistoryTab,
+                              )) ...[
+                            const SizedBox(width: 6),
+                            const FeatureNewBadge(),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const Tab(text: 'الصيانة القادمة'),
                   ],
                 ),
               ),
@@ -521,6 +658,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
             // 2. محتوى التبويبات
             Expanded(
               child: TabBarView(
+                controller: _tabController,
                 children: [
                   // 1. تبويب: سجل الصيانة
                   _buildAllMaintenanceTab(
@@ -540,28 +678,38 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
             ),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          heroTag: null,
-          onPressed: () {
-            Navigator.pushNamed(
-              context,
-              AppRouter.addMaintenance,
-              arguments: activeVehicle,
-            );
-          },
-          backgroundColor: AppColors.primary,
-          icon: const Icon(Icons.add_rounded, color: Colors.white),
-          label: const Text(
-            'إضافة صيانة',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-          ),
-        ),
+        floatingActionButton: _tabController.index == 0
+            ? FeatureNewHighlight(
+                active: ref
+                    .watch(featureBadgesProvider)
+                    .containsKey(FeatureBadgeKey.maintenanceAddButton),
+                borderRadius: BorderRadius.circular(16),
+                child: FloatingActionButton.extended(
+                  heroTag: null,
+                  onPressed: () {
+                    ref
+                        .read(featureBadgesProvider.notifier)
+                        .dismiss(FeatureBadgeKey.maintenanceAddButton);
+                    Navigator.pushNamed(
+                      context,
+                      AppRouter.addMaintenance,
+                      arguments: activeVehicle,
+                    );
+                  },
+                  backgroundColor: AppColors.primary,
+                  icon: const Icon(Icons.add_rounded, color: Colors.white),
+                  label: const Text(
+                    'إضافة صيانة',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              )
+            : null,
       ),
-    ),
     );
   }
 
@@ -633,7 +781,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -785,7 +932,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.18),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.18),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
@@ -827,7 +974,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -866,7 +1012,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+        color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: AppColors.border),
                         boxShadow: [
@@ -910,63 +1056,45 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                                   style: const TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.bold,
-                                    color: AppColors.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        AppDateFormatter.format(item.serviceDate),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        '• ${item.odometerKm} كم',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.textMuted,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                Text(
+                                  '${_formatKm(item.odometerKm)} كم',
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  AppDateFormatter.format(item.serviceDate),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                                 ),
                               ],
                             ),
                           ),
                           const SizedBox(width: 8),
 
-                          // التكلفة الإجمالية وشارة الفاتورة إن وجدت
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    '$costFormatted ${ref.watch(currencySymbolProvider)}',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.textPrimary,
-                                    ),
+                          // المجموعة اليسرى: السعر وشارتا عدد الأعمال والفاتورة بأقصى اليسار
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '$costFormatted ${ref.watch(currencySymbolProvider)}',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                              if (item.invoiceImagePath != null &&
-                                  item.invoiceImagePath!.isNotEmpty) ...[
-                                const SizedBox(height: 4),
+                              ),
+                              if (item.hasAdditionalItems) ...[
+                                const SizedBox(height: 5),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 6,
@@ -978,30 +1106,59 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                                     ),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.receipt_rounded,
-                                        size: 12,
-                                        color: AppColors.primary,
+                                  child: Text(
+                                    '${item.totalWorkItemsCount} أعمال صيانة',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (item.hasInvoiceImages) ...[
+                                const SizedBox(height: 5),
+                                InkWell(
+                                  onTap: () => showInvoiceGalleryViewer(
+                                    context,
+                                    item.allInvoiceImagePaths,
+                                  ),
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary.withValues(
+                                        alpha: 0.1,
                                       ),
-                                      SizedBox(width: 3),
-                                      Text(
-                                        'فاتورة',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.receipt_rounded,
+                                          size: 12,
                                           color: AppColors.primary,
                                         ),
-                                      ),
-                                    ],
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'فاتورة',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: AppColors.primary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
                             ],
                           ),
-                        ),
                         ],
                       ),
                     ),
@@ -1033,13 +1190,21 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
           ),
           error: (err, stack) => const SizedBox(),
           data: (result) {
-            final targetKm = result.targetNextOdometerKm > 0
-                ? '${result.targetNextOdometerKm} كم'
-                : 'غير محدد بعد';
+            final serviceOdoText = result.lastOilChangeOdometerKm != null
+                ? '${_formatKm(result.lastOilChangeOdometerKm!)} كم'
+                : 'غير مسجل';
+
+            final serviceDateText = result.lastOilChangeDate != null
+                ? AppDateFormatter.format(result.lastOilChangeDate!)
+                : 'غير مسجل';
+
+            final currentOdoText = result.currentOdometerKm != null
+                ? '${_formatKm(result.currentOdometerKm!)} كم'
+                : 'غير مسجل';
 
             final remainingKm = result.status == OilStatus.overdue
-                ? 'متجاوز بـ ${result.overdueDistanceKm} كم'
-                : '${result.remainingDistanceKm} كم متبقية';
+                ? 'متجاوز بـ ${_formatKm(result.overdueDistanceKm)} كم'
+                : '${_formatKm(result.remainingDistanceKm)} كم متبقية';
 
             final progress = (result.oilIntervalKm != null && result.oilIntervalKm! > 0)
                 ? (result.consumedDistanceKm / result.oilIntervalKm!).clamp(0.0, 1.0)
@@ -1055,7 +1220,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
             return Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: Colors.white,
+        color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.border),
                 boxShadow: [
@@ -1095,7 +1260,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary,
                                 ),
                               ),
                               SizedBox(height: 2),
@@ -1138,18 +1302,57 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'القراءة المستهدفة للعداد',
+                        'قراءة وقت الصيانة',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppColors.textSecondary,
                         ),
                       ),
                       Text(
-                        targetKm,
+                        serviceOdoText,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'تاريخ الصيانة',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        serviceDateText,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'القراءة الحالية',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        currentOdoText,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
@@ -1258,60 +1461,181 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
 
         const SizedBox(height: 16),
 
-        // 3. بطاقة توصيات الصيانة الوقائية الدورية
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadow.withValues(alpha: 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+        // 3. قسم الصيانات الدورية المرتبط فعلياً بسجل الصيانة والعداد وقابل للتخصيص لكل سيارة
+        _buildPeriodicMaintenanceSection(vehicle),
+      ],
+    );
+  }
+
+  Widget _buildPeriodicMaintenanceSection(VehicleModel vehicle) {
+    final periodicAsync = ref.watch(
+      vehiclePeriodicMaintenanceProvider(vehicle.id),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'الصيانات الدورية',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
               ),
-            ],
+            ),
+            TextButton.icon(
+              onPressed: () => showPeriodicMaintenanceSettingsSheet(
+                context,
+                vehicle: vehicle,
+              ),
+              icon: const Icon(Icons.tune_rounded, size: 17),
+              label: const Text(
+                'إعدادات الصيانة',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        periodicAsync.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'توصيات الصيانة الوقائية الدورية',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+          error: (_, _) => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('تعذر تحميل بيانات الصيانات الدورية'),
+          ),
+          data: (evaluations) {
+            if (evaluations.isEmpty) {
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
                 ),
-              ),
-              const SizedBox(height: 14),
-              _buildRecommendationTile(
-                icon: Icons.disc_full_rounded,
-                title: 'فحص منظومة الفرامل والأقمشة',
-                subtitle: 'يُوصى بالفحص كل 10,000 كم لضمان أقصى سلامة',
-                category: 'صيانة الفرامل',
-                vehicle: vehicle,
-              ),
-              const Divider(height: 18, color: AppColors.borderLight),
-              _buildRecommendationTile(
-                icon: Icons.trip_origin_rounded,
-                title: 'تدوير الإطارات وضبط ضغط الهواء',
-                subtitle: 'كل 8,000 إلى 10,000 كم للحفاظ على توازن التآكل',
-                category: 'تغيير الإطارات',
-                vehicle: vehicle,
-              ),
-              const Divider(height: 18, color: AppColors.borderLight),
-              _buildRecommendationTile(
-                icon: Icons.air_rounded,
-                title: 'استبدال فلتر الهواء والمكيف',
-                subtitle: 'كل 15,000 إلى 20,000 كم أو سنوياً',
-                category: 'تغيير فلتر الهواء',
-                vehicle: vehicle,
-              ),
-            ],
-          ),
+                child: const Text(
+                  'لا توجد صيانات دورية مفعلة لهذه السيارة، يمكنك تفعيلها أو إضافة صيانة مخصصة من «إعدادات الصيانة».',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              );
+            }
+
+            final dueNow = evaluations
+                .where(
+                  (e) =>
+                      e.status == PeriodicMaintenanceStatus.overdue ||
+                      e.status == PeriodicMaintenanceStatus.due,
+                )
+                .toList();
+            final nearDue = evaluations
+                .where(
+                  (e) =>
+                      e.status == PeriodicMaintenanceStatus.urgent ||
+                      e.status == PeriodicMaintenanceStatus.warning,
+                )
+                .toList();
+            final others = evaluations
+                .where(
+                  (e) =>
+                      e.status == PeriodicMaintenanceStatus.upcoming ||
+                      e.status == PeriodicMaintenanceStatus.good ||
+                      e.status == PeriodicMaintenanceStatus.noHistory,
+                )
+                .toList();
+
+            final visibleOthers = _showAllUpcomingPeriodic
+                ? others
+                : others.take(3).toList();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (dueNow.isNotEmpty) ...[
+                  _buildPeriodicGroupHeader(
+                    'مستحقة الآن (${dueNow.length})',
+                    AppColors.statusDanger,
+                  ),
+                  ...dueNow.map(
+                    (e) => PeriodicMaintenanceCard(
+                      evaluation: e,
+                      vehicle: vehicle,
+                    ),
+                  ),
+                ],
+                if (nearDue.isNotEmpty) ...[
+                  _buildPeriodicGroupHeader(
+                    'اقترب موعدها (${nearDue.length})',
+                    AppColors.statusWarning,
+                  ),
+                  ...nearDue.map(
+                    (e) => PeriodicMaintenanceCard(
+                      evaluation: e,
+                      vehicle: vehicle,
+                    ),
+                  ),
+                ],
+                if (others.isNotEmpty) ...[
+                  _buildPeriodicGroupHeader(
+                    'الصيانات القادمة والمتابعة (${others.length})',
+                    AppColors.primary,
+                  ),
+                  ...visibleOthers.map(
+                    (e) => PeriodicMaintenanceCard(
+                      evaluation: e,
+                      vehicle: vehicle,
+                    ),
+                  ),
+                  if (others.length > 3)
+                    Align(
+                      alignment: Alignment.center,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _showAllUpcomingPeriodic =
+                                !_showAllUpcomingPeriodic;
+                          });
+                        },
+                        icon: Icon(
+                          _showAllUpcomingPeriodic
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                        ),
+                        label: Text(
+                          _showAllUpcomingPeriodic
+                              ? 'عرض أقل'
+                              : 'عرض المزيد (${others.length - 3})',
+                        ),
+                      ),
+                    ),
+                ],
+              ],
+            );
+          },
         ),
       ],
+    );
+  }
+
+  Widget _buildPeriodicGroupHeader(String title, Color color) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 8, right: 4),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
+      ),
     );
   }
 
@@ -1331,7 +1655,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
         if (scheduled.isEmpty) return [];
 
         return scheduled.map((record) {
-          final targetKm = record.odometerKm + record.nextOilIntervalKm!;
           final categoryColor = _getCategoryColor(record.category);
           final categoryIcon = _getCategoryIcon(record.category);
 
@@ -1339,7 +1662,7 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
             margin: const EdgeInsets.only(top: 14),
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: Colors.white,
+        color: Colors.white,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: AppColors.border),
               boxShadow: [
@@ -1373,7 +1696,6 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -1396,11 +1718,25 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'القراءة المستهدفة للعداد',
+                      'قراءة وقت الصيانة',
                       style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                     ),
                     Text(
-                      '$targetKm كم',
+                      '${_formatKm(record.odometerKm)} كم',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'تاريخ الصيانة',
+                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                    Text(
+                      AppDateFormatter.format(record.serviceDate),
                       style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -1444,71 +1780,10 @@ class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
     );
   }
 
-  Widget _buildRecommendationTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required String category,
-    required VehicleModel vehicle,
-  }) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppColors.primaryLight,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(icon, color: AppColors.primary, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        TextButton(
-          onPressed: () {
-            Navigator.pushNamed(
-              context,
-              AppRouter.addMaintenance,
-              arguments: {
-                'vehicle': vehicle,
-                'category': category,
-              },
-            );
-          },
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.primary,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            visualDensity: VisualDensity.compact,
-          ),
-          child: const Text(
-            'تسجيل التنفيذ',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          ),
-        ),
-      ],
+  String _formatKm(int km) {
+    return km.toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
     );
   }
 

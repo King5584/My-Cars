@@ -9,6 +9,7 @@ import '../../../../core/constants/manufacturer_constants.dart';
 import '../../../../core/utils/image_path_helper.dart';
 import '../../../../core/validation/input_validators.dart';
 import '../../../../data/models/vehicle_model.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../odometer/presentation/controllers/odometer_controller.dart';
 import '../controllers/vehicle_controller.dart';
 
@@ -113,11 +114,9 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر اختيار الصورة، يرجى المحاولة مرة أخرى'),
-            backgroundColor: AppColors.statusDanger,
-          ),
+        AppTopFeedback.showError(
+          context,
+          'تعذر اختيار الصورة، يرجى المحاولة مرة أخرى',
         );
       }
     }
@@ -142,7 +141,6 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -245,11 +243,9 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
       ref.invalidate(activeVehicleProvider);
       ref.invalidate(vehicleOilTrackingProvider);
       ref.invalidate(activeVehicleOilTrackingProvider);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_isEditing ? 'تم تعديل بيانات السيارة بنجاح' : 'تمت إضافة السيارة بنجاح'),
-          backgroundColor: AppColors.statusGood,
-        ),
+      AppTopFeedback.showSuccess(
+        context,
+        _isEditing ? 'تم تحديث بيانات السيارة بنجاح' : 'تم تسجيل السيارة بنجاح',
       );
       Navigator.pushNamedAndRemoveUntil(
         context,
@@ -257,11 +253,9 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
         (route) => false,
       );
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('حدث خطأ أثناء الحفظ، يرجى المحاولة مرة أخرى'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'تعذر تسجيل السيارة، يرجى المحاولة مرة أخرى',
       );
     }
   }
@@ -452,7 +446,7 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
         height: 170,
         width: double.infinity,
         decoration: BoxDecoration(
-          color: Colors.white,
+        color: Colors.white,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: hasCustomImage ? AppColors.primary.withValues(alpha: 0.3) : AppColors.border,
@@ -500,7 +494,6 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -593,7 +586,6 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                     ),
@@ -633,7 +625,6 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
       style: const TextStyle(
         fontSize: 16,
         fontWeight: FontWeight.bold,
-        color: AppColors.textPrimary,
       ),
     );
   }
@@ -657,7 +648,6 @@ class _AddEditVehicleScreenState extends ConsumerState<AddEditVehicleScreen> {
       style: const TextStyle(
         fontSize: 15,
         fontWeight: FontWeight.w600,
-        color: AppColors.textPrimary,
       ),
       decoration: InputDecoration(
         labelText: label,

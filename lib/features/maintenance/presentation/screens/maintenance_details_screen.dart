@@ -7,7 +7,10 @@ import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/image_path_helper.dart';
+import '../../../../data/models/maintenance_item_model.dart';
 import '../../../../data/models/maintenance_record_model.dart';
+import '../../../../domain/services/expense_calculation_service.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../settings/presentation/controllers/currency_controller.dart';
 import '../controllers/maintenance_controller.dart';
 
@@ -58,16 +61,27 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 1. بطاقة العنوان والفئة والتاريخ
-              _buildHeaderCard(currentRecord),
+              _buildHeaderCard(context, currentRecord),
 
               const SizedBox(height: 10),
 
               // 2. بطاقة البيانات الفنية وقراءة العداد
-              _buildTechnicalDetailsCard(currentRecord),
+              _buildTechnicalDetailsCard(context, currentRecord),
               const SizedBox(height: 10),
 
+              // 2.1 بطاقة أعمال الصيانة الإضافية (تظهر عند وجود أعمال تابعة للزيارة)
+              if (currentRecord.hasAdditionalItems) ...[
+                _buildAdditionalItemsCard(
+                  context,
+                  ref,
+                  currentRecord,
+                  currency,
+                ),
+                const SizedBox(height: 10),
+              ],
+
               // 3. بطاقة التكاليف المالية
-              _buildCostCard(currency, currentRecord),
+              _buildCostCard(context, currency, currentRecord),
 
               const SizedBox(height: 8),
 
@@ -75,14 +89,16 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
               if (currentRecord.notes != null &&
                   currentRecord.notes!.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                _buildNotesCard(currentRecord.notes!),
+                _buildNotesCard(context, currentRecord.notes!),
               ],
 
-              // 5. بطاقة الفاتورة المرفقة (تظهر فقط عند وجود صورة)
-              if (currentRecord.invoiceImagePath != null &&
-                  currentRecord.invoiceImagePath!.isNotEmpty) ...[
+              // 5. بطاقة صور الفاتورة المرفقة (تظهر فقط عند وجود صورة واحدة على الأقل)
+              if (currentRecord.hasInvoiceImages) ...[
                 const SizedBox(height: 10),
-                _buildInvoiceCard(context, currentRecord.invoiceImagePath!),
+                _buildInvoiceGalleryCard(
+                  context,
+                  currentRecord.allInvoiceImagePaths,
+                ),
               ],
 
               const SizedBox(height: 24),
@@ -94,7 +110,7 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
   }
 
   /// 1. بطاقة العنوان والفئة
-  Widget _buildHeaderCard(MaintenanceRecordModel item) {
+  Widget _buildHeaderCard(BuildContext context, MaintenanceRecordModel item) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -130,27 +146,51 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceVariant,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        item.category,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceVariant,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            item.category,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (item.hasAdditionalItems)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${item.totalWorkItemsCount} أعمال صيانة',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -182,8 +222,148 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
     );
   }
 
+  String _formatMinor(int minor) {
+    final text = ExpenseCalculationService.formatMinorToInput(minor);
+    return text.replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
+    );
+  }
+
+  /// بطاقة أعمال الصيانة الإضافية مع إمكانية حذف عمل واحد دون حذف الزيارة
+  Widget _buildAdditionalItemsCard(
+    BuildContext context,
+    WidgetRef ref,
+    MaintenanceRecordModel record,
+    String currency,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.playlist_add_check_rounded,
+                color: AppColors.primary,
+                size: 22,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'أعمال الصيانة الإضافية (${record.additionalItemsCount})',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ...List.generate(record.items.length, (index) {
+            final sub = record.items[index];
+            return Container(
+              margin: EdgeInsets.only(
+                bottom: index == record.items.length - 1 ? 0 : 10,
+              ),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.borderLight),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              sub.title,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              sub.category,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${_formatMinor(sub.totalCostMinor)} $currency',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'حذف هذا العمل فقط',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: AppColors.statusDanger,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () =>
+                            _confirmDeleteItem(context, ref, record, sub),
+                      ),
+                    ],
+                  ),
+                  if (sub.description != null &&
+                      sub.description!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      sub.description!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                  if (sub.partsCostMinor > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'تكلفة القطع: ${_formatMinor(sub.partsCostMinor)} $currency',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
   /// 2. بطاقة التكاليف
-  Widget _buildCostCard(String currency, MaintenanceRecordModel item) {
+  Widget _buildCostCard(
+    BuildContext context,
+    String currency,
+    MaintenanceRecordModel item,
+  ) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -200,34 +380,32 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
               Icon(Icons.payments_rounded, color: AppColors.primary, size: 20),
               SizedBox(width: 8),
               Text(
-                'تفاصيل التكاليف',
+                'ملخص الفاتورة والتكاليف',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-
+          const SizedBox(height: 14),
           if (item.partsCostMinor > 0) ...[
-            const SizedBox(height: 10),
             _buildDetailRow(
               'تكلفة قطع الغيار',
-              '${(item.partsCostMinor / 100.0).toStringAsFixed(0)} $currency',
+              '${_formatMinor(item.partsCostMinor)} $currency',
             ),
+            const SizedBox(height: 8),
           ],
           if (item.laborCostMinor > 0) ...[
-            const SizedBox(height: 10),
             _buildDetailRow(
-              'أجرة الفني / اليد',
-              '${(item.laborCostMinor / 100.0).toStringAsFixed(0)} $currency',
+              'أجرة الفني',
+              '${_formatMinor(item.laborCostMinor)} $currency',
             ),
+            const SizedBox(height: 8),
           ],
           _buildDetailRow(
-            'إجمالي التكلفة',
-            '${(item.totalCostMinor / 100.0).toStringAsFixed(0)} $currency',
+            'إجمالي الفاتورة',
+            '${_formatMinor(item.totalCostMinor)} $currency',
             isHighlighted: true,
           ),
         ],
@@ -236,7 +414,10 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
   }
 
   /// 3. بطاقة البيانات الفنية
-  Widget _buildTechnicalDetailsCard(MaintenanceRecordModel item) {
+  Widget _buildTechnicalDetailsCard(
+    BuildContext context,
+    MaintenanceRecordModel item,
+  ) {
     final formattedOdo = item.odometerKm.toString().replaceAllMapped(
       RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
       (m) => '${m[1]},',
@@ -262,7 +443,6 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
                 ),
               ),
             ],
@@ -277,6 +457,10 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
             const SizedBox(height: 10),
             _buildDetailRow('نوع الزيت المستخدم', item.oilType!),
           ],
+          if (item.oilBrand != null && item.oilBrand!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _buildDetailRow('ماركة الزيت', item.oilBrand!),
+          ],
           if (item.nextOilIntervalKm != null &&
               item.nextOilIntervalKm! > 0) ...[
             const SizedBox(height: 10),
@@ -290,11 +474,8 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
     );
   }
 
-  /// 4. بطاقة الفاتورة المرفقة وزر عرض الصورة التفاعلي
-  Widget _buildInvoiceCard(BuildContext context, String imagePath) {
-    final resolvedPath = ImagePathHelper.resolveSync(imagePath) ?? imagePath;
-    final file = File(resolvedPath);
-
+  /// 4. بطاقة معرض صور الفاتورة المرفقة مع التكبير التفاعلي لكل صورة
+  Widget _buildInvoiceGalleryCard(BuildContext context, List<String> imagePaths) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -321,103 +502,94 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              const Text(
-                'فاتورة الصيانة المرفقة',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+              Expanded(
+                child: Text(
+                  imagePaths.length == 1
+                      ? 'فاتورة الصيانة المرفقة'
+                      : 'صور الفاتورة المرفقة (${imagePaths.length})',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 16),
-
-          // معاينة مصغرة مع بطاقة التفاعل
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceVariant.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.borderLight),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: imagePaths.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: imagePaths.length == 1 ? 1 : 3,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: imagePaths.length == 1 ? 2.2 : 1,
             ),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 72,
-                    height: 72,
+            itemBuilder: (ctx, index) {
+              final rawPath = imagePaths[index];
+              final resolvedPath =
+                  ImagePathHelper.resolveSync(rawPath) ?? rawPath;
+              return InkWell(
+                onTap: () => showInvoiceGalleryViewer(
+                  context,
+                  imagePaths,
+                  initialIndex: index,
+                ),
+                borderRadius: BorderRadius.circular(14),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceVariant,
+                      border: Border.all(color: AppColors.borderLight),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     child: Image.file(
-                      file,
+                      File(resolvedPath),
                       fit: BoxFit.cover,
-                      errorBuilder: (ctx, error, stackTrace) => Container(
-                        color: AppColors.surfaceVariant,
-                        child: const Icon(
+                      errorBuilder: (c, e, s) => const Center(
+                        child: Icon(
                           Icons.broken_image_rounded,
                           color: AppColors.textSecondary,
-                          size: 30,
+                          size: 32,
                         ),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'صورة الفاتورة متوفرة',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      SizedBox(height: 4),
-                      Text(
-                        'يمكنك فتح الفاتورة وتكبيرها لقراءة التفاصيل والمبالغ',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
-
-          const SizedBox(height: 16),
-
-          // زر عرض صورة الفاتورة
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: () => showInvoiceZoomViewer(context, imagePath),
-              icon: const Icon(
-                Icons.receipt_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-              label: const Text(
-                'عرض صورة الفاتورة',
-                style: TextStyle(
-                  color: Colors.white,
+              onPressed: () => showInvoiceGalleryViewer(context, imagePaths),
+              icon: const Icon(Icons.photo_library_rounded, size: 18),
+              label: Text(
+                imagePaths.length == 1
+                    ? 'عرض الفاتورة'
+                    : 'عرض الفواتير (${imagePaths.length})',
+                style: const TextStyle(
+                  fontSize: 14,
                   fontWeight: FontWeight.bold,
-                  fontSize: 15,
                 ),
               ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(44),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'اضغط على أي صورة لفتحها بالحجم الكامل والتكبير والتنقل بالسحب',
+            style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -425,7 +597,7 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
   }
 
   /// 5. بطاقة الملاحظات
-  Widget _buildNotesCard(String notes) {
+  Widget _buildNotesCard(BuildContext context, String notes) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -450,7 +622,6 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
                 ),
               ),
             ],
@@ -493,6 +664,55 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
     );
   }
 
+  void _confirmDeleteItem(
+    BuildContext context,
+    WidgetRef ref,
+    MaintenanceRecordModel record,
+    MaintenanceItemModel item,
+  ) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف عمل الصيانة'),
+        content: Text(
+          'هل أنت متأكد من حذف عمل "${item.title}"؟ لن يتم حذف زيارة الصيانة الرئيسية أو تغيير إجمالي الفاتورة الرئيسي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.statusDanger,
+            ),
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final success = await ref
+                  .read(maintenanceActionsProvider)
+                  .deleteItem(
+                    recordId: record.id,
+                    itemId: item.id,
+                    vehicleId: record.vehicleId,
+                  );
+              if (context.mounted) {
+                if (success) {
+                  AppTopFeedback.showSuccess(
+                    context,
+                    'تم حذف العمل وتحديث إجمالي الفاتورة بنجاح',
+                  );
+                } else {
+                  AppTopFeedback.showError(context, 'حدث خطأ أثناء حذف العمل');
+                }
+              }
+            },
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _confirmDelete(
     BuildContext context,
     WidgetRef ref,
@@ -521,20 +741,13 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
                   .deleteRecord(item.id, item.vehicleId);
               if (context.mounted) {
                 if (success) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('تم حذف سجل الصيانة بنجاح'),
-                      backgroundColor: AppColors.statusGood,
-                    ),
+                  AppTopFeedback.showSuccess(
+                    context,
+                    'تم حذف سجل الصيانة بنجاح',
                   );
                   Navigator.pop(context);
                 } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('حدث خطأ أثناء حذف السجل'),
-                      backgroundColor: AppColors.statusDanger,
-                    ),
-                  );
+                  AppTopFeedback.showError(context, 'حدث خطأ أثناء حذف السجل');
                 }
               }
             },
@@ -546,25 +759,74 @@ class MaintenanceDetailsScreen extends ConsumerWidget {
   }
 }
 
-/// دالة عامة لعرض صورة الفاتورة مع التكبير والتصغير التفاعلي InteractiveViewer
+/// دالة عامة لعرض صورة واحدة أو معرض صور الفواتير بالتنقل بالسحب والتكبير التفاعلي
 void showInvoiceZoomViewer(BuildContext context, String imagePath) {
+  showInvoiceGalleryViewer(context, [imagePath]);
+}
+
+/// عارض صور الفواتير متعدد الصور مع السحب يميناً ويساراً ومؤشر الصفحات (مثل 1/3) والتكبير
+void showInvoiceGalleryViewer(
+  BuildContext context,
+  List<String> imagePaths, {
+  int initialIndex = 0,
+}) {
+  if (imagePaths.isEmpty) return;
   showDialog(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.9),
-    builder: (ctx) {
-      final size = MediaQuery.of(ctx).size;
-      final dialogHeight = size.height * 0.82;
-      final dialogWidth = size.width;
+    barrierColor: Colors.black.withValues(alpha: 0.92),
+    builder: (ctx) => _InvoiceGalleryDialog(
+      imagePaths: imagePaths,
+      initialIndex: initialIndex.clamp(0, imagePaths.length - 1),
+    ),
+  );
+}
 
-      return Dialog(
+class _InvoiceGalleryDialog extends StatefulWidget {
+  final List<String> imagePaths;
+  final int initialIndex;
+
+  const _InvoiceGalleryDialog({
+    required this.imagePaths,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_InvoiceGalleryDialog> createState() => _InvoiceGalleryDialogState();
+}
+
+class _InvoiceGalleryDialogState extends State<_InvoiceGalleryDialog> {
+  late final PageController _pageController;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final total = widget.imagePaths.length;
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
         child: SizedBox(
-          width: dialogWidth,
-          height: dialogHeight,
+          width: size.width,
+          height: size.height * 0.84,
           child: Column(
             children: [
-              // شريط العنوان وأزرار التحكم
+              // شريط العنوان ومؤشر رقم الصورة
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -584,7 +846,7 @@ void showInvoiceZoomViewer(BuildContext context, String imagePath) {
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'صورة فاتورة الصيانة',
+                        'صور فاتورة الصيانة',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 16,
@@ -592,53 +854,84 @@ void showInvoiceZoomViewer(BuildContext context, String imagePath) {
                         ),
                       ),
                     ),
+                    if (total > 1)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        margin: const EdgeInsets.only(left: 8),
+                        decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${_currentIndex + 1}/$total',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
                     IconButton(
                       icon: const Icon(
                         Icons.close_rounded,
                         color: Colors.white,
                       ),
                       tooltip: 'إغلاق',
-                      onPressed: () => Navigator.pop(ctx),
+                      onPressed: () => Navigator.pop(context),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
 
-              // منطقة عرض الصورة مع التكبير والتصغير
+              // منطقة السحب والتكبير
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: Container(
                     width: double.infinity,
                     color: Colors.black,
-                    child: InteractiveViewer(
-                      panEnabled: true,
-                      minScale: 0.8,
-                      maxScale: 5.0,
-                      child: Image.file(
-                        File(ImagePathHelper.resolveSync(imagePath) ?? imagePath),
-                        fit: BoxFit.contain,
-                        errorBuilder: (ctx, error, stackTrace) => Container(
-                          height: 250,
-                          alignment: Alignment.center,
-                          child: const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.broken_image_rounded,
-                                color: Colors.white54,
-                                size: 48,
+                    child: PageView.builder(
+                      controller: _pageController,
+                      itemCount: total,
+                      onPageChanged: (idx) {
+                        setState(() => _currentIndex = idx);
+                      },
+                      itemBuilder: (pageCtx, idx) {
+                        final rawPath = widget.imagePaths[idx];
+                        final resolved =
+                            ImagePathHelper.resolveSync(rawPath) ?? rawPath;
+                        return InteractiveViewer(
+                          panEnabled: true,
+                          minScale: 0.8,
+                          maxScale: 5.0,
+                          child: Center(
+                            child: Image.file(
+                              File(resolved),
+                              fit: BoxFit.contain,
+                              errorBuilder: (c, e, s) => const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.broken_image_rounded,
+                                    color: Colors.white54,
+                                    size: 48,
+                                  ),
+                                  SizedBox(height: 12),
+                                  Text(
+                                    'تعذر تحميل صورة الفاتورة، قد يكون الملف محذوفاً محلياً',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: Colors.white70),
+                                  ),
+                                ],
                               ),
-                              SizedBox(height: 12),
-                              Text(
-                                'تعذر تحميل صورة الفاتورة، قد يكون الملف محذوفاً محلياً',
-                                style: TextStyle(color: Colors.white70),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -650,21 +943,26 @@ void showInvoiceZoomViewer(BuildContext context, String imagePath) {
                   vertical: 6,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.zoom_in_rounded,
                       color: Colors.white70,
                       size: 16,
                     ),
-                    SizedBox(width: 6),
+                    const SizedBox(width: 6),
                     Text(
-                      'استخدم إصبعين للتكبير والتصغير وفحص تفاصيل ومبالغ الفاتورة',
-                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                      total > 1
+                          ? 'اسحب للتنقل بين الصور أو استخدم إصبعين للتكبير'
+                          : 'استخدم إصبعين للتكبير والتصغير وفحص تفاصيل الفاتورة',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -672,7 +970,7 @@ void showInvoiceZoomViewer(BuildContext context, String imagePath) {
             ],
           ),
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../core/constants/database_constants.dart';
+import '../../core/services/backup_metadata_store.dart';
 import '../database/app_database.dart';
 import '../database/database_provider.dart';
 import '../models/document_model.dart';
@@ -59,6 +60,7 @@ class DocumentsRepository {
       document.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// تحديث وثيقة قائمة
@@ -70,6 +72,7 @@ class DocumentsRepository {
       where: '${DatabaseConstants.colDocumentId} = ?',
       whereArgs: [document.id],
     );
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// حذف وثيقة
@@ -80,6 +83,7 @@ class DocumentsRepository {
       where: '${DatabaseConstants.colDocumentId} = ?',
       whereArgs: [id],
     );
+    await BackupMetadataStore.markDataChanged();
   }
 
   /// جلب قائمة فريدة بأسماء السائقين المسجلة مسبقاً (مع اسم المستخدم في الملف الشخصي)

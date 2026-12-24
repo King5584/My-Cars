@@ -6,6 +6,7 @@ import '../../../../app/router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/utils/image_path_helper.dart';
 import '../../../../data/database/database_provider.dart';
+import '../../../../shared/widgets/app_top_feedback.dart';
 import '../../../maintenance/presentation/controllers/maintenance_controller.dart';
 import '../../../odometer/presentation/controllers/odometer_controller.dart';
 import '../../../onboarding/presentation/controllers/user_controller.dart';
@@ -70,11 +71,9 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تعذر اختيار الصورة، يرجى المحاولة مرة أخرى'),
-            backgroundColor: AppColors.statusDanger,
-          ),
+        AppTopFeedback.showError(
+          context,
+          'تعذر اختيار الصورة، يرجى المحاولة مرة أخرى',
         );
       }
     }
@@ -99,7 +98,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -158,19 +156,15 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     setState(() => _isLoading = false);
 
     if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حفظ بيانات الملف الشخصي بنجاح'),
-          backgroundColor: AppColors.statusGood,
-        ),
+      AppTopFeedback.showSuccess(
+        context,
+        'تم حفظ بيانات الملف الشخصي بنجاح',
       );
       Navigator.pop(context);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('حدث خطأ أثناء حفظ البيانات، يرجى المحاولة ثانية'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'حدث خطأ أثناء حفظ البيانات، يرجى المحاولة ثانية',
       );
     }
   }
@@ -198,7 +192,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
           ),
           content: const Text(
             'هل أنت متأكد من حذف الحساب؟ سيتم مسح جميع سياراتك وسجلات الصيانة وقراءات العداد ولا يمكن التراجع عن هذا الإجراء نهائياً.',
-            style: TextStyle(fontSize: 14, color: AppColors.textPrimary, height: 1.5),
+            style: TextStyle(fontSize: 14, height: 1.5),
           ),
           actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
@@ -247,11 +241,9 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم حذف الحساب وجميع البيانات بنجاح'),
-          backgroundColor: AppColors.statusGood,
-        ),
+      AppTopFeedback.showSuccess(
+        context,
+        'تم حذف الحساب وجميع البيانات بنجاح',
       );
 
       // 3. التوجيه لشاشة البداية ومسح سجل التوجيه بالكامل
@@ -263,11 +255,9 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('حدث خطأ أثناء حذف الحساب، يرجى المحاولة مرة أخرى'),
-          backgroundColor: AppColors.statusDanger,
-        ),
+      AppTopFeedback.showError(
+        context,
+        'حدث خطأ أثناء حذف الحساب، يرجى المحاولة مرة أخرى',
       );
     }
   }
@@ -382,7 +372,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+        color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -394,7 +384,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,
-                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -451,7 +440,7 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+        color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -479,7 +468,6 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
                               ),
                             ),
                           ),

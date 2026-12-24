@@ -168,18 +168,25 @@ void main() {
         final archive = ZipDecoder().decodeBytes(zipBytes);
         final fileNames = archive.map((e) => e.name).toSet();
 
-        expect(fileNames.contains(DatabaseConstants.databaseName), isTrue);
+        expect(
+          fileNames.contains('database/${DatabaseConstants.databaseName}'),
+          isTrue,
+        );
         expect(fileNames.contains('app_media/vehicles/test_car.jpg'), isTrue);
         expect(fileNames.contains('manifest.json'), isTrue);
 
-        // التحقق من صحة ملف manifest.json
+        // التحقق من صحة ملف manifest.json (Backup Format v2)
         final manifestEntry = archive.firstWhere(
           (e) => e.name == 'manifest.json',
         );
         final manifestString = utf8.decode(manifestEntry.content as List<int>);
         final manifestMap = jsonDecode(manifestString) as Map<String, dynamic>;
         expect(manifestMap['appName'], equals('My Cars'));
-        expect(manifestMap['imageCount'], equals(1));
+        expect(manifestMap['backupFormatVersion'], equals(2));
+        expect(
+          (manifestMap['metadata'] as Map<String, dynamic>)['mediaCount'],
+          equals(1),
+        );
 
         // 4. محاكاة مسح البيانات من الجهاز (Data Wipe)
         await AppDatabase.instance.clearAllData();
