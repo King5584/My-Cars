@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>تحميل تطبيق My Cars</title>
+  <!-- أيقونة التبويب في المتصفح -->
+  <link rel="icon" type="image/png" href="icon1.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #10375c 0%, #07192c 65%, #040f1b 100%);
+      color: #ffffff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: rgba(12, 34, 58, 0.88);
+      border: 1px solid rgba(0, 180, 216, 0.3);
+      border-radius: 24px;
+      padding: 32px 24px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+    }
+
+    .logo-wrap {
+      width: 104px;
+      height: 104px;
+      margin: 0 auto 14px;
+      border-radius: 24px;
+      overflow: hidden;
+      border: 2px solid rgba(0, 180, 216, 0.55);
+      box-shadow: 0 10px 28px rgba(0, 180, 216, 0.3);
+      background: #e0f4ff;
+    }
+
+    .logo-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      margin-bottom: 6px;
+    }
+
+    h1 span {
+      color: #00b4d8;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(0, 180, 216, 0.16);
+      color: #48cae4;
+      border: 1px solid rgba(0, 180, 216, 0.4);
+      padding: 4px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+
+    .desc {
+      color: #cbd5e1;
+      font-size: 14px;
+      line-height: 1.8;
+      margin-bottom: 22px;
+    }
+
+    .btn-download {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      padding: 15px 20px;
+      background: linear-gradient(90deg, #00b4d8, #0096c7);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 17px;
+      font-weight: 800;
+      border-radius: 14px;
+      box-shadow: 0 10px 24px rgba(0, 180, 216, 0.35);
+      transition: transform 0.15s ease;
+    }
+
+    .btn-download:active {
+      transform: scale(0.98);
+    }
+
+    .meta {
+      margin-top: 12px;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    .alt-link {
+      display: inline-block;
+      margin-top: 10px;
+      font-size: 13px;
+      color: #48cae4;
+      text-decoration: underline;
+    }
+
+    .steps {
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      text-align: right;
+    }
+
+    .steps h2 {
+      font-size: 14px;
+      color: #90e0ef;
+      margin-bottom: 10px;
+    }
+
+    .steps ol {
+      padding-right: 18px;
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1.9;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="card">
+    <!-- صورة الشعار (تأكد من وجودها في نفس المجلد باسم icon1.png) -->
+    <div class="logo-wrap">
+      <img src="icon1.png" alt="شعار تطبيق My Cars" />
+    </div>
+
+    <h1>My <span>Cars</span></h1>
+
+    <!-- (1) عدّل رقم الإصدار هنا عند كل تحديث -->
+    <div class="badge">التحديث الجديد • v1.0.2</div>
+
+    <p class="desc">
+      إدارة ومتابعة سياراتك بسهولة: قراءات العداد، تغيير زيت المحرك، الصيانة الدورية والفواتير، الوثائق، والنسخ
+      الاحتياطي المحلي.
+    </p>
+
+    <!-- (2) عدّل رابط التحميل المباشر هنا عند كل تحديث -->
+    <a class="btn-download" href="My-Cars.apk" download>
+      ⬇ تحميل التطبيق (Android APK)
+    </a>
+
+    <!-- (3) عدّل حجم الملف هنا إذا تغير -->
+    <div class="meta">الحجم: 30.5 MB • أندرويد • مجاني</div>
+
+    <a class="alt-link" href="https://github.com/King5584/My-Cars/releases/latest" target="_blank" rel="noopener">
+      صفحة جميع الإصدارات على GitHub
+    </a>
+
+    <section class="steps">
+      <h2>خطوات التثبيت على الأندرويد:</h2>
+      <ol>
+        <li>اضغط على زر التحميل، وإذا ظهر تحذير المتصفح اختر <strong>التنزيل على أي حال</strong>.</li>
+        <li>افتح الملف بعد اكتمال التحميل من شريط الإشعارات أو مجلد التنزيلات.</li>
+        <li>فعّل خيار <strong>السماح من هذا المصدر</strong> ثم اضغط <strong>تثبيت</strong>.</li>
+      </ol>
+    </section>
+  </main>
+</body>
+
+</html>
