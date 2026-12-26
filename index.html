@@ -109,18 +109,32 @@
       transform: scale(0.98);
     }
 
-    .meta {
+    .btn-mediafire {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
       margin-top: 12px;
-      font-size: 13px;
-      color: #94a3b8;
+      padding: 15px 20px;
+      background: linear-gradient(90deg, #10b981, #059669);
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 16px;
+      font-weight: 800;
+      border-radius: 14px;
+      box-shadow: 0 10px 24px rgba(16, 185, 129, 0.3);
+      transition: transform 0.15s ease;
     }
 
-    .alt-link {
-      display: inline-block;
-      margin-top: 10px;
+    .btn-mediafire:active {
+      transform: scale(0.98);
+    }
+
+    .meta {
+      margin-top: 14px;
       font-size: 13px;
-      color: #48cae4;
-      text-decoration: underline;
+      color: #94a3b8;
     }
 
     .steps {
@@ -162,32 +176,33 @@
       الاحتياطي المحلي.
     </p>
 
-    <!-- (2) عدّل رابط التحميل المباشر هنا عند كل تحديث -->
+    <!-- (2) زر التحميل المباشر من Vercel -->
     <a class="btn-download" href="My-Cars.apk" download>
       ⬇ تحميل التطبيق (Android APK)
     </a>
 
-    <!-- (3) عدّل حجم الملف هنا إذا تغير -->
-    <div class="meta">الحجم: 30.5 MB • أندرويد • مجاني</div>
-
-    <a class="alt-link" href="https://github.com/King5584/My-Cars/releases/latest" target="_blank" rel="noopener">
-      صفحة جميع الإصدارات على GitHub
+    <!-- (3) زر التحميل البديل من MediaFire (ضع رابطك الفعلي هنا) -->
+    <a class="btn-mediafire" href="ضع_رابط_ميديا_فاير_هنا" target="_blank" rel="noopener">
+      ⬇ تحميل بديل عبر MediaFire
     </a>
+
+    <!-- (4) عدّل حجم الملف هنا إذا تغير -->
+    <div class="meta">الحجم: 30.5 MB • أندرويد • مجاني</div>
 
     <section class="steps">
       <h2>خطوات التثبيت على الأندرويد:</h2>
       <ol>
         <li>اضغط على زر التحميل، وإذا ظهر تحذير المتصفح اختر <strong>التنزيل على أي حال</strong>.</li>
-        <li>افتح الملف بعد اكتمال التحميل من شريط الإشعارات أو مجلد التنزيلات.</li>
+        <li>افتح الملف بعد اكتمال التحميل من <strong>مدير الملفات &gt; مجلد التنزيلات</strong>.</li>
         <li>فعّل خيار <strong>السماح من هذا المصدر</strong> ثم اضغط <strong>تثبيت</strong>.</li>
       </ol>
     </section>
   </main>
+
   <script>
     window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
   </script>
   <script defer src="/_vercel/insights/script.js"></script>
-
 </body>
 
 </html>
